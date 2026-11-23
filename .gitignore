@@ -1,0 +1,7 @@
+node_modules/
+dist/
+__pycache__/
+server.log
+server.lock
+.env
+.env.*

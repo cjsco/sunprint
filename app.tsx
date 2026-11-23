@@ -1,0 +1,212 @@
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {getPosition} from 'suncalc'
+import tzLookup from 'tz-lookup'
+import {DateTime} from 'luxon'
+import {solve,type Point} from './geometry'
+import {makeScene,colors} from './scene'
+import './style.css'
+
+const initial={span:10,height:3.2,patio:5,interior:6,bearing:0,width:4,projection:3,extension:80,mount:2.75,tilt:10,awningX:0,glassX:0,glassWidth:3,glassHeight:2.2,sill:0}
+type Setting=keyof typeof initial
+type Plan={url:string, name:string, aspect:number, width:number, angle:number, x:number,z:number}
+type Location={lat:number,lon:number,name:string,zone:string}
+const rad=Math.PI/180
+
+function NumberField({label,value,min,max,step=.1,onChange}) {
+  const [draft,setDraft]=useState(String(value))
+  useEffect(()=>setDraft(String(value)),[value])
+  return <label>{label}<input type="number" min={min} max={max} step={step} value={draft}
+    onChange={e=>{
+      setDraft(e.currentTarget.value)
+      if(e.currentTarget.validity.valid && e.currentTarget.value!=='')onChange(e.currentTarget.valueAsNumber)
+    }}
+    onBlur={()=>setDraft(String(value))}/></label>
+}
+
+function App(){
+  const [s,setS]=useState(initial)
+  const [location,setLocation]=useState<Location>({name:'Sydney, Australia',lat:-33.8688,lon:151.2093,zone:'Australia/Sydney'})
+  const [date,setDate]=useState(DateTime.now().setZone('Australia/Sydney').toISODate())
+  const [minute,setMinute]=useState(780)
+  const [query,setQuery]=useState('')
+  const [results,setResults]=useState<Location[]>([])
+  const [searching,setSearching]=useState(false)
+  const [status,setStatus]=useState('')
+  const [view,setView]=useState('plan')
+  const [img,setImage]=useState<Plan|null>(null)
+  const [error,setError]=useState('')
+  const [rendererError,setRendererError]=useState('')
+  const [calibrating,setCalibrating]=useState(false)
+  const [points,setPoints]=useState<Point[]>([])
+  const [distance,setDistance]=useState(3)
+  const [scale,setScale]=useState({width:0,value:1})
+  const [dots,setDots]=useState<number[][]>([])
+  const [revision,refresh]=useState(0)
+  const host=useRef<HTMLDivElement>(null)
+  const scene=useRef<ReturnType<typeof makeScene>|null>(null)
+  const uploadRequest=useRef(0)
+  const hour=Math.floor(minute/60), mins=minute%60
+  const clock=[hour,mins].map(v=>String(v).padStart(2,'0')).join(':')
+  const instant=DateTime.fromISO(date+'T'+clock,{zone:location.zone})
+  const {azimuth,altitude}=getPosition(instant.toJSDate(),location.lat,location.lon)
+  const relative=(azimuth-s.bearing)*rad, elevation=altitude*rad
+  const sun:[number,number,number]=[Math.sin(relative)*Math.cos(elevation),Math.sin(elevation),Math.cos(relative)*Math.cos(elevation)]
+  const model=solve(s,sun,altitude>0)
+
+  useLayoutEffect(()=>{
+    try{scene.current=makeScene(host.current!)}catch{setRendererError('WebGL is unavailable in this browser. Open the planner in a browser with hardware acceleration enabled.');return}
+    const observer=new ResizeObserver(()=>refresh(n=>n+1))
+    observer.observe(host.current!)
+    return ()=>{observer.disconnect();scene.current?.dispose();scene.current=null}
+  },[])
+
+  useEffect(()=>{
+    const url=img?.url??''
+    scene.current?.load(url,()=>refresh(n=>n+1),()=>setError('The floorplan could not be loaded into the view.'))
+    return ()=>{if(url)URL.revokeObjectURL(url)}
+  },[img?.url])
+
+  useLayoutEffect(()=>{
+    const current=scene.current
+    if(!current) return
+    current.draw(s,model,view,img)
+    const mpp=current.scale()
+    const target=mpp*100
+    const magnitude=10**Math.floor(Math.log10(target))
+    const value=([5,2,1].find(n=>n*magnitude<=target)??1)*magnitude
+    setScale({width:value/mpp,value})
+    setDots(points.map(current.screen))
+  },[s,minute,date,location,view,img,revision,points])
+
+  function field(key:Setting,label:string,min:number,max:number,step=.1) {
+    return <NumberField label={label} min={min} max={max} step={step} value={s[key]} onChange={value=>setS(old=>({...old,[key]:value}))}/>
+  }
+
+  async function search(e) {
+    e.preventDefault()
+    if(query.trim().length<3||searching)return
+    setSearching(true);setResults([]);setStatus('Searching…')
+    try {
+      const response=await fetch('/geocode?q='+encodeURIComponent(query.trim()),{signal:AbortSignal.timeout(12000)})
+      if(!response.ok)throw Error()
+      const {features}=await response.json()
+      const matches=features.flatMap(({geometry,properties:p})=>{
+        const [lon,lat]=geometry.coordinates
+        const street=[p.housenumber,p.street].filter(Boolean).join(' ')
+        const name=[...new Set([p.name,street,p.city||p.locality,p.state,p.postcode,p.country].filter(Boolean))].join(', ')
+        return name?[{name,lat,lon,zone:tzLookup(lat,lon)}]:[]
+      })
+      setResults(matches);setStatus(matches.length?'Choose a matching location.':'No matches. Try including the suburb or postcode.')
+    }catch{setStatus('Address search is unavailable. Try again or enter coordinates below.')}
+    finally{setSearching(false)}
+  }
+
+  function manual(e) {
+    e.preventDefault()
+    const data=new FormData(e.currentTarget)
+    const lat=Number(data.get('latitude')),lon=Number(data.get('longitude'))
+    setLocation({name:'Custom coordinates',lat,lon,zone:tzLookup(lat,lon)})
+    setResults([]);setStatus('')
+  }
+
+  function upload(file?:File) {
+    if(!file)return
+    const request=++uploadRequest.current
+    setError('')
+    const url=URL.createObjectURL(file),preview=new Image()
+    preview.onload=()=>{
+      if(request!==uploadRequest.current){URL.revokeObjectURL(url);return}
+      setCalibrating(false);setPoints([])
+      setImage({url,name:file.name,aspect:preview.naturalWidth/preview.naturalHeight,width:s.span,angle:0,x:0,z:0})
+    }
+    preview.onerror=()=>{URL.revokeObjectURL(url);if(request===uploadRequest.current)setError('Choose a supported image such as PNG, JPEG or WebP.')}
+    preview.src=url
+  }
+
+  function pick(e:React.MouseEvent) {
+    if(!calibrating || !img || points.length===2)return
+    const p=scene.current?.pick(e.clientX,e.clientY)
+    if(!p)return
+    const angle=img.angle*rad, c=Math.cos(angle),d=Math.sin(angle),x=p[0]-img.x,z=p[1]-img.z
+    if(Math.abs(x*c+z*d)>img.width/2 || Math.abs(-x*d+z*c)>img.width/img.aspect/2) {
+      setError('Select a point on the floorplan image.')
+      return
+    }
+    if(points.length && Math.hypot(p[0]-points[0][0],p[1]-points[0][1])<.03) {
+      setError('Choose a second point farther from the first.')
+      return
+    }
+    setError('');setPoints(old=>[...old,p])
+  }
+
+  function calibrate() {
+    if(!img || points.length!==2)return
+    const [a,b]=points
+    const ratio=distance/Math.hypot(a[0]-b[0],a[1]-b[1])
+    setImage({...img,width:img.width*ratio,x:a[0]+(img.x-a[0])*ratio,z:a[1]+(img.z-a[1])*ratio})
+    setCalibrating(false);setPoints([]);setError('')
+  }
+
+  function setViewMode(mode:string){setView(mode);setCalibrating(false);setPoints([]);setError('')}
+
+  return <main>
+    <header><h1>Awning Shade Planner</h1><p>Explore shade on your patio and direct sunlight through your window or sliding door.</p></header>
+    <div className="layout">
+      <aside>
+        <details open><summary>Location and time</summary>
+          <div className="stack">
+            <form className="lookup" onSubmit={search}><input aria-label="Street address" placeholder="Search street address" value={query} onChange={e=>setQuery(e.target.value)} maxLength={200}/><button disabled={searching||query.trim().length<3}>Search</button></form>
+            <small role="status">{status}</small>
+            {results.map((result,i)=><button className="result" key={i} onClick={()=>{setLocation(result);setResults([]);setStatus('')}}>{result.name}</button>)}
+            <small>{location.name} · {location.zone.replaceAll('_',' ')}</small>
+            <small>Search by <a href="https://github.com/komoot/photon">Photon</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
+            <details><summary>Enter coordinates</summary><form className="stack" onSubmit={manual}><div className="fields"><label>Latitude<input defaultValue={location.lat} key={location.lat} name="latitude" type="number" step="any" min="-90" max="90" required/></label><label>Longitude<input defaultValue={location.lon} key={location.lon} name="longitude" type="number" step="any" min="-180" max="180" required/></label></div><button>Use coordinates</button></form></details>
+            <label>Date<input type="date" required value={date} onChange={e=>{if(e.currentTarget.valueAsDate)setDate(e.currentTarget.value)}}/></label>
+            <label>Local time · <strong>{instant.toFormat('HH:mm ZZZZ')}</strong><input type="range" min={0} max={1439} step={1} value={minute} onChange={e=>setMinute(e.currentTarget.valueAsNumber)}/></label>
+            {instant.toFormat('HH:mm')!==clock&&<small>{clock} is skipped by daylight saving. Showing the equivalent time after the clock change.</small>}
+          </div>
+        </details>
+        <details open><summary>Retractable awning</summary>
+          <div className="stack"><label>Extension · <strong>{s.extension}%</strong><input type="range" min={0} max={100} value={s.extension} onChange={e=>setS({...s,extension:e.currentTarget.valueAsNumber})}/></label>
+          <div className="fields">{field('width','Width (m)',.1,30)}{field('projection','Max projection (m)',.1,15)}{field('mount','Mount height (m)',.1,15)}{field('awningX','Along wall (m)',-15,15)}{field('tilt','Downward tilt (°)',0,60,1)}</div>
+          {s.mount-(s.projection*s.extension/100)*Math.sin(s.tilt*rad)<0&&<small className="error">The awning’s front edge is below ground at this extension.</small>}</div>
+        </details>
+        <details><summary>Wall, patio and interior</summary><div className="fields">
+          {field('bearing','Wall faces (° true)',0,360,1)}{field('span','Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{field('patio','Patio depth (m)',.5,30)}{field('interior','Interior depth (m)',.5,30)}
+          </div><small>Bearings run clockwise from true north.</small></details>
+        <details><summary>Window or sliding door</summary><div className="fields">
+          {field('glassWidth','Opening width (m)',0,30)}{field('glassHeight','Opening height (m)',0,15)}{field('sill','Sill height (m)',0,15)}{field('glassX','Along wall (m)',-15,15)}
+          </div></details>
+        <details><summary>Floorplan image</summary><div className="stack">
+          <label>Choose an image<input type="file" accept="image/*" onChange={e=>{upload(e.currentTarget.files?.[0]);e.currentTarget.value=''}}/></label>
+          <small>The image stays in this browser tab and can span both floors.</small>
+          {img&&<><small>{img.name}</small><div className="fields">
+            {[['x','Along wall (m)',-100,100],['z','Toward patio (m)',-100,100],['angle','Rotation (°)',-360,360],['width','Image width (m)',.05,500]].map(([key,label,min,max])=><NumberField key={key} label={label} min={min} max={max} step="any" value={Number(img[key].toFixed(3))} onChange={value=>setImage({...img,[key]:value})}/>)}
+            </div><div className="lookup"><button onClick={()=>{setCalibrating(!calibrating);setPoints([]);setView('plan');setError('')}}>{calibrating?'Cancel calibration':'Calibrate scale'}</button><button onClick={()=>{++uploadRequest.current;setImage(null);setCalibrating(false);setPoints([]);setError('')}}>Remove</button></div>
+            {calibrating&&<><small role="status">{points.length===2?'Enter the real distance between the points.':'Select two points a known distance apart on the plan.'}</small><NumberField label="Real distance (m)" value={distance} min={.01} max={500} step="any" onChange={setDistance}/><button disabled={points.length!==2} onClick={calibrate}>Apply scale</button></>}
+          </>}
+          {error&&<small className="error" role="alert">{error}</small>}
+        </div></details>
+      </aside>
+      <section className="stage" aria-label="Shadow views">
+        <div className="toolbar">
+          <button aria-pressed={view==='plan'} onClick={()=>setViewMode('plan')}>2D plan</button>
+          <button aria-pressed={view==='orbit'} onClick={()=>setViewMode('orbit')}>3D view</button>
+          {view==='orbit'&&<button onClick={()=>scene.current?.home()}>Reset camera</button>}
+          <output aria-live="off">{altitude>0?'Sun '+azimuth.toFixed(0)+'° bearing · '+altitude.toFixed(0)+'° elevation':'Sun below horizon'}</output>
+        </div>
+        <div ref={host} className={'viewport'+(calibrating?' calibrating':'')} onClick={pick}>
+          <div className="viewhint">{rendererError || (view==='plan'?'Patio below wall · interior above':'Drag to orbit · scroll to zoom')}</div>
+          {view==='plan'&&scale.width>0&&<div className="scale" style={{width:scale.width}}>{+scale.value.toPrecision(3)} m</div>}
+          {calibrating&&dots.map(([left,top],i)=><span className="marker" key={i} style={{left,top}}/>)}
+        </div>
+        <div className="legend">
+          {[[colors.sun,'Direct sun'],[colors.shade,'Shade'],[colors.room,'Indoor sun'],[colors.canopy,'Awning'],['#4de2ee','Clear glazing']].map(([color,label])=><span key={label}><i className="key" style={{background:color}}/>{label}</span>)}
+          <small>Grid spacing 1 m</small>
+        </div>
+      </section>
+    </div>
+  </main>
+}
+createRoot(document.getElementById('root')!).render(<App/>)
