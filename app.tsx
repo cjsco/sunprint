@@ -7,7 +7,7 @@ import {solve,type Point} from './geometry'
 import {makeScene,colors} from './scene'
 import './style.css'
 
-const initial={span:10,height:3.2,patio:5,interior:6,bearing:0,width:4,projection:3,extension:80,mount:2.75,tilt:10,awningX:0,glassX:0,glassWidth:3,glassHeight:2.2,sill:0}
+const initial={span:10,height:3.2,patio:5,interior:6,bearing:0,width:4,projection:3,extension:10,mount:2.75,tilt:10,awningX:0,glassX:0,glassWidth:3,glassHeight:2.2,sill:0}
 type Setting=keyof typeof initial
 type Plan={url:string, name:string, aspect:number, width:number, angle:number, x:number,z:number}
 type Location={lat:number,lon:number,name:string,zone:string}
@@ -53,6 +53,14 @@ function App(){
   const relative=(azimuth-s.bearing)*rad, elevation=altitude*rad
   const sun:[number,number,number]=[Math.sin(relative)*Math.cos(elevation),Math.sin(elevation),Math.cos(relative)*Math.cos(elevation)]
   const model=solve(s,sun,altitude>0)
+  let interiorLight='Direct sun reaches the interior floor.'
+  if (!model.litRoom.length) {
+    if (!model.glass.length) interiorLight='Add a window or sliding door opening to see sunlight indoors.'
+    else if (altitude<=0) interiorLight='The sun is below the horizon.'
+    else if (!model.frontLit) interiorLight='The sun is behind the wall.'
+    else if (!model.openingLit) interiorLight='The awning fully shades the opening.'
+    else interiorLight='Sun passes through the opening, but misses the modeled interior floor.'
+  }
 
   useLayoutEffect(()=>{
     try{scene.current=makeScene(host.current!)}catch{setRendererError('WebGL is unavailable in this browser. Open the planner in a browser with hardware acceleration enabled.');return}
@@ -193,7 +201,10 @@ function App(){
         <div className="toolbar">
           <button aria-pressed={view==='plan'} onClick={()=>setViewMode('plan')}>2D plan</button>
           <button aria-pressed={view==='orbit'} onClick={()=>setViewMode('orbit')}>3D view</button>
-          {view==='orbit'&&<button onClick={()=>scene.current?.home()}>Reset camera</button>}
+          {view==='orbit'&&<>
+            <button onClick={()=>scene.current?.home(true)}>View from inside</button>
+            <button onClick={()=>scene.current?.home()}>Reset camera</button>
+          </>}
           <output aria-live="off">{altitude>0?'Sun '+azimuth.toFixed(0)+'° bearing · '+altitude.toFixed(0)+'° elevation':'Sun below horizon'}</output>
         </div>
         <div ref={host} className={'viewport'+(calibrating?' calibrating':'')} onClick={pick}>
@@ -201,6 +212,7 @@ function App(){
           {view==='plan'&&scale.width>0&&<div className="scale" style={{width:scale.width}}>{+scale.value.toPrecision(3)} m</div>}
           {calibrating&&dots.map(([left,top],i)=><span className="marker" key={i} style={{left,top}}/>)}
         </div>
+        <p className="interior-light" role="status">{interiorLight}</p>
         <div className="legend">
           {[[colors.sun,'Direct sun'],[colors.shade,'Shade'],[colors.room,'Indoor sun'],[colors.canopy,'Awning'],['#4de2ee','Clear glazing']].map(([color,label])=><span key={label}><i className="key" style={{background:color}}/>{label}</span>)}
           <small>Grid spacing 1 m</small>

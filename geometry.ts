@@ -59,6 +59,7 @@ export function solve(s, sun: Vertex, daylight: boolean) {
   const wallVertices=(poly: Polygon):Vertex[]=>poly.map(([x,y])=>[x,y,0])
   const ontoWall=(nodes: Vertex[]):Polygon=>nodes.map(([x,y,z])=>[x-z*sx/sz,y-z*sy/sz])
   let litPatio: Polygon[] = [], litRoom: Polygon[] = [], facadeShade: Polygon[] = []
+  let openingLit = false
   if (daylight && sy>1e-6) {
     litPatio=subtract(patio,ontoFloor(awning))
     if (sz<0) {
@@ -67,8 +68,10 @@ export function solve(s, sun: Vertex, daylight: boolean) {
     if (sz>1e-6) {
       const awningShade=ontoWall(awning)
       facadeShade=[...wall,glass].map(panel=>intersect(awningShade,panel)).filter(valid)
-      litRoom=subtract(glass,awningShade).map(piece=>intersect(ontoFloor(wallVertices(piece)),interior)).filter(valid)
+      const litOpening=subtract(glass,awningShade)
+      openingLit=litOpening.length>0
+      litRoom=litOpening.map(piece=>intersect(ontoFloor(wallVertices(piece)),interior)).filter(valid)
     }
   }
-  return {patio,interior,facade,glass,wall,awning,litPatio,litRoom,facadeShade,frontLit:daylight && sz>0}
+  return {patio,interior,facade,glass,wall,awning,litPatio,litRoom,openingLit,facadeShade,frontLit:daylight && sz>0}
 }

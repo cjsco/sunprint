@@ -44,10 +44,10 @@ export function makeScene(host: HTMLElement) {
     render()
   }
 
-  function home() {
+  function home(inside=false) {
     const size=Math.max(dims.span,dims.patio+dims.interior,6)
     controls.target.set(0,.65,(dims.patio-dims.interior)/2)
-    perspective.position.copy(controls.target).add(new T.Vector3(size*.74,size*.78,size*.94))
+    perspective.position.copy(controls.target).add(new T.Vector3(size*.74,size*.78,size*(inside ? -.94 : .94)))
     controls.update()
     render()
   }
@@ -100,7 +100,11 @@ export function makeScene(host: HTMLElement) {
     for (const [ground,lit] of [[patio,litPatio],[interior,litRoom]]) {
       const shaded=lit.reduce((pieces,patch)=>pieces.flatMap(p=>subtract(p,patch)),[ground])
       shaded.forEach(p=>surface(floor(p,.008),colors.shade,.55,null,null,2))
-      lit.forEach(p=>surface(floor(p,.008),ground===patio?colors.sun:colors.room,.43,null,null,2))
+      for (const patch of lit) {
+        const indoor=ground===interior
+        surface(floor(patch,.008),indoor?colors.room:colors.sun,indoor ? .59 : .43,null,null,2)
+        if (indoor) line(floor([...patch,patch[0]],.016),'#fff0af',.95,4)
+      }
     }
     const half=s.span/2
     for(let x=Math.ceil(-half);x<=half;x++) line([[x,.011,-s.interior],[x,.011,s.patio]],'#f4fbf7',.17,3)
