@@ -2,3 +2,4 @@
 .interior-light{margin:0;padding:10px 15px 0;color:#f6d69c;font-size:14px}
 .project-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 .house-editor select{color:inherit;background:#10191c;border:1px solid #45575b;border-radius:6px;padding:6px 8px;font:inherit}
+.wall-endpoint{position:absolute;width:9px;height:9px;border:2px solid #172225;background:#ffd263;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}.wall-endpoint span{position:absolute;left:50%;bottom:9px;transform:translateX(-50%);white-space:nowrap;border:1px solid #ffd263;border-radius:5px;background:#172225;color:#fff0bc;padding:2px 5px;font-size:13px;font-weight:650}.wall-endpoint.below span{bottom:auto;top:9px}

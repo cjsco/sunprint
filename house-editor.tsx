@@ -56,16 +56,16 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
     <label>Wall<select value={wall} onChange={e=>{onWall(Number(e.target.value));setEditing(null);setError('')}}>
       {corners.map((_,i)=><option key={i} value={i}>Wall {i+1}{i===0?' (awning)':''}</option>)}
     </select></label>
-    <small>{+length.toFixed(2)} m long. Each wall starts at its matching corner.</small>
+    <small>{+length.toFixed(2)} m long. Opening centres are measured along the wall from the Start marker.</small>
     <form className="stack" key={corner.join(',')} onSubmit={move}>
       <div className="fields">
-        <label>Corner X (m)<input name="x" type="number" step="any" min="-50" max="50" required defaultValue={corner[0]}/></label>
-        <label>Corner Z (m)<input name="z" type="number" step="any" min="-50" max="50" required defaultValue={corner[1]}/></label>
+        <label>Start corner X (m)<input name="x" type="number" step="any" min="-50" max="50" required defaultValue={corner[0]}/></label>
+        <label>Start corner Z (m)<input name="z" type="number" step="any" min="-50" max="50" required defaultValue={corner[1]}/></label>
       </div>
       <button>Move corner</button>
     </form>
     <div className="lookup">
-      <button aria-pressed={placing} onClick={onPlace}>{placing?'Cancel placement':'Place corner in plan'}</button>
+      <button aria-pressed={placing} onClick={onPlace}>{placing?'Cancel placement':'Place start corner in plan'}</button>
       <button disabled={corners.length>=24} onClick={split}>Split wall</button>
       <button disabled={corners.length<=3||wall===0} onClick={removeCorner}>Remove corner</button>
     </div>
@@ -76,7 +76,7 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
       </div>)}
       <form className="stack" key={[wall,editing,openings.length].join(':')} onSubmit={saveOpening}>
         <div className="fields">
-          <label>Centre from start (m)<input name="center" type="number" step="any" min="0" required defaultValue={selected?.center??+(length/2).toFixed(2)}/></label>
+          <label>Centre from Start (m)<input name="center" type="number" step="any" min="0" required defaultValue={selected?.center??+(length/2).toFixed(2)}/></label>
           <label>Opening width (m)<input name="width" type="number" step="any" min=".05" required defaultValue={selected?.width??Math.min(1,+length.toFixed(2))}/></label>
           <label>Opening height (m)<input name="height" type="number" step="any" min=".05" required defaultValue={selected?.height??Math.min(1.2,height)}/></label>
           <label>Sill height (m)<input name="sill" type="number" step="any" min="0" required defaultValue={selected?.sill??Math.max(0,Math.min(.9,height-1.2))}/></label>

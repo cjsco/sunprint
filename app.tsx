@@ -48,6 +48,7 @@ function App(){
   const [distance,setDistance]=useState(3)
   const [scale,setScale]=useState({width:0,value:1})
   const [dots,setDots]=useState<number[][]>([])
+  const [wallEndpoints,setWallEndpoints]=useState<number[][]>([])
   const [revision,refresh]=useState(0)
   const host=useRef<HTMLDivElement>(null)
   const scene=useRef<ReturnType<typeof makeScene>|null>(null)
@@ -93,7 +94,9 @@ function App(){
     const value=([5,2,1].find(n=>n*magnitude<=target)??1)*magnitude
     setScale({width:value/mpp,value})
     setDots(points.map(current.screen))
-  },[s,minute,date,location,view,img,revision,points,house,selectedWall,placingCorner])
+    const facade=houseModel?.facades[selectedWall]
+    setWallEndpoints(facade&&view==='plan'&&!calibrating?[current.screen(facade.a),current.screen(facade.b)]:[])
+  },[s,minute,date,location,view,img,revision,points,house,selectedWall,placingCorner,calibrating])
 
   function field(key:Setting,label:string,min:number,max:number,step=.1) {
     return <NumberField label={label} min={min} max={max} step={step} value={s[key]} onChange={value=>{
@@ -280,8 +283,16 @@ function App(){
           <output aria-live="off">{altitude>0?'Sun '+azimuth.toFixed(0)+'° bearing · '+altitude.toFixed(0)+'° elevation':'Sun below horizon'}</output>
         </div>
         <div ref={host} className={'viewport'+(calibrating||placingCorner?' calibrating':'')} onClick={pick}>
-          <div className="viewhint">{rendererError || (placingCorner?'Click the new corner position':view==='plan'?(house?'Selected wall shown in gold':'Patio below wall · interior above'):'Drag to orbit · scroll to zoom')}</div>
+          <div className="viewhint">{rendererError || (placingCorner?'Click the new corner position':view==='plan'?(house?'Gold highlights the selected wall':'Patio below wall · interior above'):'Drag to orbit · scroll to zoom')}</div>
           {view==='plan'&&scale.width>0&&<div className="scale" style={{width:scale.width}}>{+scale.value.toPrecision(3)} m</div>}
+          {wallEndpoints.map(([left,top],i)=>{
+            const other=wallEndpoints[1-i]
+            const close=Math.hypot(other[0]-left,other[1]-top)<110
+            const below=close&&i===1
+            return <div className={'wall-endpoint'+(below?' below':'')} key={i} style={{left,top}}>
+              <span>{i===0?'Start':'End'}</span>
+            </div>
+          })}
           {calibrating&&dots.map(([left,top],i)=><span className="marker" key={i} style={{left,top}}/>)}
         </div>
         <p className="interior-light" role="status">{interiorLight}</p>

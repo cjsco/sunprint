@@ -123,16 +123,25 @@ export function makeScene(host: HTMLElement) {
     }
     if(houseModel) {
       houseModel.facades.forEach((facade,i)=>{
-        const {a,b,solid,glass,shades,facesSun,toWorld}=facade
+        const {a,b,length,solid,glass,shades,facesSun,toWorld}=facade
+        const selected=i===selectedWall
         if(view==='orbit') {
           solid.forEach(p=>surface(p.map(v=>toWorld(v)),facesSun?'#ccbaa5':'#79858a'))
           shades.forEach(p=>surface(p.map(v=>toWorld(v,.005)),colors.shade,.62,null,null,2))
+          if(selected) {
+            const border: Point[]=[[0,0],[length,0],[length,s.height],[0,s.height],[0,0]]
+            line(border.map(p=>toWorld(p,.014)),'#ffd263')
+            line([toWorld([0,0],.018),toWorld([0,s.height],.018)],'#ffffff')
+          }
           glass.forEach(p=>{
             surface(p.map(v=>toWorld(v,.001)),'#8bd4dc',.24,null,null,3)
             line([...p,p[0]].map(v=>toWorld(v,.008)),'#c7e7e5')
           })
         } else {
-          line(floor([a,b],.025),i===selectedWall?'#ffd486':'#e2ebe5')
+          if(selected) {
+            const highlight:Vertex[]=[toWorld([0,.022],-.075),toWorld([length,.022],-.075),toWorld([length,.022],.075),toWorld([0,.022],.075)]
+            surface(highlight,'#ffd263')
+          } else line(floor([a,b],.025),'#e2ebe5')
           glass.forEach(p=>line([toWorld([p[0][0],.029]),toWorld([p[1][0],.029])],'#4de2ee'))
         }
       })
