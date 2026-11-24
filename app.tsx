@@ -1,7 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {getPosition} from 'suncalc'
-import {sunDirection} from './directions'
+import {planBearingFromNorth,sunDirection} from './directions'
 import tzLookup from 'tz-lookup'
 import {DateTime} from 'luxon'
 import {area,solve,type Point} from './geometry'
@@ -51,7 +51,10 @@ function App(){
   const [img,setImage]=useState<Plan|null>(null)
   const [error,setError]=useState('')
   const [rendererError,setRendererError]=useState('')
-  const [calibrating,setCalibrating]=useState(false)
+  const [floorTool,setFloorTool]=useState<'scale'|'north'|null>(null)
+  const [northMessage,setNorthMessage]=useState('')
+  const calibrating=floorTool==='scale'
+  const settingNorth=floorTool==='north'
   const [points,setPoints]=useState<Point[]>([])
   const [distance,setDistance]=useState(3)
   const [scale,setScale]=useState({width:0,value:1})
@@ -98,7 +101,7 @@ function App(){
   useLayoutEffect(()=>{
     const current=scene.current
     if(!current) return
-    current.draw(s,model,view,img,houseModel,selectedWall,placingCorner)
+    current.draw(s,model,view,img,houseModel,selectedWall,placingCorner||settingNorth)
     const mpp=current.scale()
     const target=mpp*100
     const magnitude=10**Math.floor(Math.log10(target))
@@ -106,8 +109,8 @@ function App(){
     setScale({width:value/mpp,value})
     setDots(points.map(current.screen))
     const facade=houseModel?.facades[selectedWall]
-    setWallEndpoints(facade&&view==='plan'&&!calibrating?[current.screen(facade.a),current.screen(facade.b)]:[])
-  },[s,minute,date,location,view,img,revision,points,house,selectedWall,placingCorner,calibrating])
+    setWallEndpoints(facade&&view==='plan'&&!floorTool?[current.screen(facade.a),current.screen(facade.b)]:[])
+  },[s,minute,date,location,view,img,revision,points,house,selectedWall,placingCorner,floorTool])
 
   function field(key:Setting,label:string,min:number,max:number,step=.1) {
     return <NumberField label={label} min={min} max={max} step={step} value={s[key]} onChange={value=>{
@@ -151,7 +154,7 @@ function App(){
     const url=URL.createObjectURL(file),preview=new Image()
     preview.onload=()=>{
       if(request!==uploadRequest.current){URL.revokeObjectURL(url);return}
-      setCalibrating(false);setPoints([])
+      setFloorTool(null);setPoints([]);setNorthMessage('')
       setImage({url,name:file.name,aspect:preview.naturalWidth/preview.naturalHeight,width:s.span,angle:0,x:0,z:0})
     }
     preview.onerror=()=>{URL.revokeObjectURL(url);if(request===uploadRequest.current)setError('Choose a supported image such as PNG, JPEG or WebP.')}
@@ -185,6 +188,7 @@ function App(){
       setDate(project.date)
       setMinute(project.minute)
       setImage(project.plan)
+      setNorthMessage('')
       setQuery('')
       setResults([])
       setStatus('')
@@ -204,7 +208,7 @@ function App(){
       if(!problem){setHouse(updated);setPlacingCorner(false)}
       return
     }
-    if(!calibrating || !img || points.length===2)return
+    if(!floorTool || !img || points.length===2)return
     const p=scene.current?.pick(e.clientX,e.clientY)
     if(!p)return
     const angle=img.angle*rad, c=Math.cos(angle),d=Math.sin(angle),x=p[0]-img.x,z=p[1]-img.z
@@ -212,11 +216,19 @@ function App(){
       setError('Select a point on the floorplan image.')
       return
     }
-    if(points.length && Math.hypot(p[0]-points[0][0],p[1]-points[0][1])<.03) {
+    const minDistance=settingNorth?scene.current!.scale()*4:.03
+    if(points.length && Math.hypot(p[0]-points[0][0],p[1]-points[0][1])<minDistance) {
       setError('Choose a second point farther from the first.')
       return
     }
-    setError('');setPoints(old=>[...old,p])
+    setError('')
+    if(settingNorth&&points.length) {
+      const bearing=planBearingFromNorth(points[0],p)
+      setS(old=>({...old,bearing}))
+      setFloorTool(null)
+      setPoints([])
+      setNorthMessage('North set from floorplan. Set it again if you rotate the image.')
+    } else setPoints(old=>[...old,p])
   }
 
   function calibrate() {
@@ -224,10 +236,16 @@ function App(){
     const [a,b]=points
     const ratio=distance/Math.hypot(a[0]-b[0],a[1]-b[1])
     setImage({...img,width:img.width*ratio,x:a[0]+(img.x-a[0])*ratio,z:a[1]+(img.z-a[1])*ratio})
-    setCalibrating(false);setPoints([]);setError('')
+    setFloorTool(null);setPoints([]);setError('')
   }
 
-  function setViewMode(mode:View){setView(mode);setPlacingCorner(false);setCalibrating(false);setPoints([]);setError('')}
+  function setViewMode(mode:View){setView(mode);setPlacingCorner(false);setFloorTool(null);setPoints([]);setError('')}
+
+  function toggleFloorTool(tool:'scale'|'north') {
+    setViewMode('plan')
+    setFloorTool(floorTool===tool?null:tool)
+    setNorthMessage('')
+  }
 
   return <main>
     <header><h1>Sunprint</h1><p>See where sunlight and shade fall in and around your home.</p></header>
@@ -258,13 +276,13 @@ function App(){
           {s.mount-(s.projection*s.extension/100)*Math.sin(s.tilt*rad)<0&&<small className="error">The awning’s front edge is below ground at this extension.</small>}</div>
         </details>
         <details><summary>Wall, patio and interior</summary><div className="fields">
-          {field('bearing',house?'Plan down direction (° true)':'Wall faces (° true)',0,360,1)}{field('span',house?'Patio width (m)':'Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{field('patio','Patio depth (m)',.5,30)}{!house&&field('interior','Interior depth (m)',.5,30)}
+          {field('bearing',house?'Plan down direction (° true)':'Wall faces (° true)',0,360)}{field('span',house?'Patio width (m)':'Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{field('patio','Patio depth (m)',.5,30)}{!house&&field('interior','Interior depth (m)',.5,30)}
           </div><small>Bearings run clockwise from true north.</small></details>
         <details><summary>Exterior walls and glazing</summary>
           {house?<HouseEditor house={house} height={s.height} wall={selectedWall}
             onWall={wall=>{setSelectedWall(wall);setPlacingCorner(false);setHouseMessage('')}}
             onChange={updated=>{setHouse(updated);setHouseMessage('')}}
-            placing={placingCorner} onPlace={()=>{setPlacingCorner(!placingCorner);setView('plan');setCalibrating(false);setPoints([]);setHouseMessage('')}}/>
+            placing={placingCorner} onPlace={()=>{setPlacingCorner(!placingCorner);setView('plan');setFloorTool(null);setPoints([]);setHouseMessage('')}}/>
             :<div className="stack"><small>Create a closed outline from the current wall and interior floor, then edit its corners and add glazing to any wall.</small>
             <button onClick={()=>{setHouse(seedHouse(s));setSelectedWall(0);setViewMode('plan')}}>Create house outline</button></div>}
           {houseMessage&&<small role="alert" className="error">{houseMessage}</small>}
@@ -277,7 +295,13 @@ function App(){
           <small>The image stays in this browser tab and can span both floors.</small>
           {img&&<><small>{img.name}</small><div className="fields">
             {[['x','Along wall (m)',-100,100],['z','Toward patio (m)',-100,100],['angle','Rotation (°)',-360,360],['width','Image width (m)',.05,500]].map(([key,label,min,max])=><NumberField key={key} label={label} min={min} max={max} step="any" value={Number(img[key].toFixed(3))} onChange={value=>setImage({...img,[key]:value})}/>)}
-            </div><div className="lookup"><button onClick={()=>{setCalibrating(!calibrating);setPlacingCorner(false);setPoints([]);setView('plan');setError('')}}>{calibrating?'Cancel calibration':'Calibrate scale'}</button><button onClick={()=>{++uploadRequest.current;setImage(null);setCalibrating(false);setPoints([]);setError('')}}>Remove</button></div>
+            </div><div className="lookup">
+              <button onClick={()=>toggleFloorTool('scale')}>{calibrating?'Cancel scale calibration':'Calibrate scale'}</button>
+              <button onClick={()=>toggleFloorTool('north')}>{settingNorth?'Cancel north setup':'Set north from image'}</button>
+              <button onClick={()=>{++uploadRequest.current;setImage(null);setFloorTool(null);setPoints([]);setError('');setNorthMessage('')}}>Remove</button>
+            </div>
+            {settingNorth&&<small role="status">{points.length?'Click the tip of the solar north arrow.':'Click the base of the solar north arrow on your aligned floorplan.'}</small>}
+            {northMessage&&<small role="status">{northMessage}</small>}
             {calibrating&&<><small role="status">{points.length===2?'Enter the real distance between the points.':'Select two points a known distance apart on the plan.'}</small><NumberField label="Real distance (m)" value={distance} min={.01} max={500} step="any" onChange={setDistance}/><button disabled={points.length!==2} onClick={calibrate}>Apply scale</button></>}
           </>}
           {error&&<small className="error" role="alert">{error}</small>}
@@ -293,8 +317,8 @@ function App(){
           </>}
           <output aria-live="off">{altitude>0?'Sun '+azimuth.toFixed(0)+'° bearing · '+altitude.toFixed(0)+'° elevation':'Sun below horizon'}</output>
         </div>
-        <div ref={host} className={'viewport'+(calibrating||placingCorner?' calibrating':'')} onClick={pick}>
-          <div className="viewhint">{rendererError || (placingCorner?'Click the new corner position':view==='plan'?(house?'Gold highlights the selected wall':'Patio below wall · interior above'):'Drag to orbit · scroll to zoom')}</div>
+        <div ref={host} className={'viewport'+(floorTool||placingCorner?' calibrating':'')} onClick={pick}>
+          <div className="viewhint">{rendererError || (placingCorner?'Click the new corner position':settingNorth?(points.length?'Click the north arrow tip':'Click the north arrow base'):view==='plan'?(house?'Gold highlights the selected wall':'Patio below wall · interior above'):'Drag to orbit · scroll to zoom')}</div>
           <div ref={northIndicator} className="north-indicator" role="img" aria-label="True north" title="True north" hidden={!!rendererError}>
             <span aria-hidden="true">N</span><i aria-hidden="true"/>
           </div>
@@ -307,7 +331,7 @@ function App(){
               <span>{i===0?'Start':'End'}</span>
             </div>
           })}
-          {calibrating&&dots.map(([left,top],i)=><span className="marker" key={i} style={{left,top}}/>)}
+          {floorTool&&dots.map(([left,top],i)=><span className="marker" key={i} style={{left,top}}/>)}
         </div>
         <div className="interior-summary">
           <p className="interior-light" role="status">{interiorLight}</p>

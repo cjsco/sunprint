@@ -89,7 +89,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     stage.add(object)
   }
 
-  function draw(s,model,view,img,houseModel=null,selectedWall=-1,placingCorner=false) {
+  function draw(s,model,view,img,houseModel=null,selectedWall=-1,showFullPlan=false) {
     camera=view==='plan'?plan:perspective
     north=planDirection(0,s.bearing)
     controls.enabled=view==='orbit'
@@ -106,7 +106,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
       const w=img.width,h=w/img.aspect
       const toWorld=([u,v]:Point):Point=>[img.x+u*c-v*d,img.z+u*d+v*c]
       const bounds=([[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]] as Point[]).map(toWorld)
-      if (placingCorner) surface(floor(bounds,-.003),'#ffffff',.65,texture,[[0,1],[1,1],[1,0],[0,0]])
+      if (showFullPlan) surface(floor(bounds,-.003),'#ffffff',.65,texture,[[0,1],[1,1],[1,0],[0,0]])
       for (const ground of combined) {
         const clipped=intersect(bounds,ground)
         const uv=clipped.map(([x,z]):Point=>[.5+((x-img.x)*c+(z-img.z)*d)/w,.5-(-(x-img.x)*d+(z-img.z)*c)/h])
@@ -126,7 +126,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     for(let x=Math.ceil(bounds.left);x<=bounds.right;x++) line([[x,.011,bounds.back],[x,.011,bounds.front]],'#f4fbf7',.17,3)
     for(let z=Math.ceil(bounds.back);z<=bounds.front;z++) line([[bounds.left,.011,z],[bounds.right,.011,z]],'#f4fbf7',.17,3)
     for (const ground of [patio,houseModel?.corners??interior]) line(floor([...ground,ground[0]],.014),'#d5dbce',.8,4)
-    if(placingCorner&&img) {
+    if(showFullPlan&&img) {
       const rad=img.angle*Math.PI/180,c=Math.abs(Math.cos(rad)),d=Math.abs(Math.sin(rad))
       const dx=(c*img.width+d*img.width/img.aspect)/2,dz=(d*img.width+c*img.width/img.aspect)/2
       bounds={left:Math.min(bounds.left,img.x-dx),right:Math.max(bounds.right,img.x+dx),

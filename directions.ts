@@ -14,3 +14,8 @@ export function sunDirection(azimuth:number,altitude:number,planBearing:number):
   const horizontal=Math.cos(elevation)
   return [x*horizontal,Math.sin(elevation),z*horizontal]
 }
+
+export function planBearingFromNorth(base:Point,tip:Point):number {
+  const degrees=Math.atan2(tip[0]-base[0],tip[1]-base[1])/radians
+  return (Math.round(degrees*10)+3600)%3600/10
+}
