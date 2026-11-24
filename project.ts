@@ -1,0 +1,89 @@
+import {DateTime} from 'luxon'
+
+export const initial={span:10,height:3.2,patio:5,interior:6,bearing:0,width:4,projection:3,extension:10,mount:2.75,tilt:10,awningX:0,glassX:0,glassWidth:3,glassHeight:2.2,sill:0}
+export type Setting=keyof typeof initial
+export type Plan={url:string,name:string,aspect:number,width:number,angle:number,x:number,z:number}
+export type Location={lat:number,lon:number,name:string,zone:string}
+export type View='plan'|'orbit'
+type Project={settings:typeof initial,location:Location,date:string,minute:number,view:View,plan:Plan|null}
+const format='awning-shade-planner'
+const limits:Record<Setting,[number,number]>={
+  span:[1,30],height:[.5,15],patio:[.5,30],interior:[.5,30],bearing:[0,360],
+  width:[.1,30],projection:[.1,15],extension:[0,100],mount:[.1,15],tilt:[0,60],
+  awningX:[-15,15],glassX:[-15,15],glassWidth:[0,30],glassHeight:[0,15],sill:[0,15],
+}
+const within=(value:unknown,min:number,max:number):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max
+
+function readDataUrl(blob:Blob):Promise<string> {
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onload=()=>resolve(String(reader.result))
+    reader.onerror=()=>reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+
+export async function saveProject(project:Project) {
+  let floorplan=null
+  if (project.plan) {
+    const {url,aspect,...placement}=project.plan
+    const response=await fetch(url)
+    if(!response.ok)throw new Error('The floorplan image could not be read.')
+    const blob=await response.blob()
+    floorplan={...placement,image:await readDataUrl(blob)}
+  }
+  const {plan,...settings}=project
+  const body=JSON.stringify({format,version:1,...settings,floorplan},null,2)
+  const url=URL.createObjectURL(new Blob([body],{type:'application/json'}))
+  const link=document.createElement('a')
+  link.href=url
+  link.download='awning-shade-project.json'
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+
+export async function loadProject(file:File):Promise<Project> {
+  let saved
+  try { saved=JSON.parse(await file.text()) }
+  catch { throw new Error('Choose a valid planner project JSON file.') }
+  if(saved?.format!==format)throw new Error('This file is not an Awning Shade Planner project.')
+  if(saved.version!==1)throw new Error('This project was saved in an unsupported format version.')
+  const {settings,location,date,minute,view,floorplan}=saved
+  const keys=Object.keys(limits) as Setting[]
+  if(!keys.every(key=>within(settings?.[key],...limits[key]))||
+     !within(location?.lat,-90,90)||!within(location?.lon,-180,180)||
+     typeof location?.zone!=='string'||typeof location?.name!=='string'||
+     typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||
+     !DateTime.fromISO(date,{zone:location.zone}).isValid||
+     !Number.isInteger(minute)||!within(minute,0,1439)||(view!=='plan'&&view!=='orbit')) {
+    throw new Error('The project contains missing or invalid settings.')
+  }
+
+  let plan:Plan|null=null
+  if(floorplan!==null) {
+    const {name,x,z,width,angle,image}=floorplan??{}
+    if(typeof name!=='string'||![x,z,width,angle].every(Number.isFinite)||width<=0||
+       typeof image!=='string'||!/^data:(?:image\/[\w.+-]+|application\/octet-stream);base64,/i.test(image)) {
+      throw new Error('The project contains an invalid floorplan.')
+    }
+    const blob=await (await fetch(image)).blob()
+    const url=URL.createObjectURL(blob)
+    try {
+      const preview=new Image()
+      preview.src=url
+      await preview.decode()
+      if(!preview.naturalWidth||!preview.naturalHeight)throw new Error()
+      plan={url,name,x,z,width,angle,aspect:preview.naturalWidth/preview.naturalHeight}
+    } catch {
+      URL.revokeObjectURL(url)
+      throw new Error('The embedded floorplan image could not be opened.')
+    }
+  }
+  return {
+    settings:Object.fromEntries(keys.map(key=>[key,settings[key]])) as typeof initial,
+    location:{lat:location.lat,lon:location.lon,name:location.name,zone:location.zone},
+    date,minute,view,plan,
+  }
+}

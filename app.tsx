@@ -5,12 +5,9 @@ import tzLookup from 'tz-lookup'
 import {DateTime} from 'luxon'
 import {solve,type Point} from './geometry'
 import {makeScene,colors} from './scene'
+import {initial,loadProject,saveProject,type Location,type Plan,type Setting,type View} from './project'
 import './style.css'
 
-const initial={span:10,height:3.2,patio:5,interior:6,bearing:0,width:4,projection:3,extension:10,mount:2.75,tilt:10,awningX:0,glassX:0,glassWidth:3,glassHeight:2.2,sill:0}
-type Setting=keyof typeof initial
-type Plan={url:string, name:string, aspect:number, width:number, angle:number, x:number,z:number}
-type Location={lat:number,lon:number,name:string,zone:string}
 const rad=Math.PI/180
 
 function NumberField({label,value,min,max,step=.1,onChange}) {
@@ -33,7 +30,10 @@ function App(){
   const [results,setResults]=useState<Location[]>([])
   const [searching,setSearching]=useState(false)
   const [status,setStatus]=useState('')
-  const [view,setView]=useState('plan')
+  const [view,setView]=useState<View>('plan')
+  const [fileBusy,setFileBusy]=useState(false)
+  const [fileMessage,setFileMessage]=useState('')
+  const fileInput=useRef<HTMLInputElement>(null)
   const [img,setImage]=useState<Plan|null>(null)
   const [error,setError]=useState('')
   const [rendererError,setRendererError]=useState('')
@@ -132,6 +132,39 @@ function App(){
     preview.src=url
   }
 
+  async function downloadProject() {
+    setFileBusy(true)
+    setFileMessage('')
+    try {
+      await saveProject({settings:s,location,date,minute,view,plan:img})
+      setFileMessage('Project downloaded.')
+    } catch {
+      setFileMessage('Could not save the project. Try again.')
+    } finally {setFileBusy(false)}
+  }
+
+  async function openProject(file?:File) {
+    if(!file)return
+    setFileBusy(true)
+    setFileMessage('')
+    try {
+      const project=await loadProject(file)
+      ++uploadRequest.current
+      setViewMode(project.view)
+      setS(project.settings)
+      setLocation(project.location)
+      setDate(project.date)
+      setMinute(project.minute)
+      setImage(project.plan)
+      setQuery('')
+      setResults([])
+      setStatus('')
+      setFileMessage('Project loaded.')
+    } catch (error) {
+      setFileMessage(error instanceof Error ? error.message : 'Could not open the project.')
+    } finally {setFileBusy(false)}
+  }
+
   function pick(e:React.MouseEvent) {
     if(!calibrating || !img || points.length===2)return
     const p=scene.current?.pick(e.clientX,e.clientY)
@@ -156,10 +189,16 @@ function App(){
     setCalibrating(false);setPoints([]);setError('')
   }
 
-  function setViewMode(mode:string){setView(mode);setCalibrating(false);setPoints([]);setError('')}
+  function setViewMode(mode:View){setView(mode);setCalibrating(false);setPoints([]);setError('')}
 
   return <main>
     <header><h1>Awning Shade Planner</h1><p>Explore shade on your patio and direct sunlight through your window or sliding door.</p></header>
+    <div className="project-actions">
+      <button disabled={fileBusy} onClick={downloadProject}>Save project</button>
+      <button disabled={fileBusy} onClick={()=>fileInput.current?.click()}>Load project</button>
+      <input ref={fileInput} type="file" aria-label="Project file" accept=".json,application/json" hidden onChange={e=>{openProject(e.currentTarget.files?.[0]);e.currentTarget.value=''}}/>
+      <small role="status">{fileMessage}</small>
+    </div>
     <div className="layout">
       <aside>
         <details open><summary>Location and time</summary>
