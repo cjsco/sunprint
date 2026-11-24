@@ -4,7 +4,7 @@ import {getPosition} from 'suncalc'
 import {sunDirection} from './directions'
 import tzLookup from 'tz-lookup'
 import {DateTime} from 'luxon'
-import {solve,type Point} from './geometry'
+import {area,solve,type Point} from './geometry'
 import {makeScene,colors} from './scene'
 import {initial,loadProject,saveProject,type Location,type Plan,type Setting,type View} from './project'
 import {openingError,outlineError,seedHouse,solveHouse,type House} from './house'
@@ -12,6 +12,13 @@ import {HouseEditor} from './house-editor'
 import './style.css'
 
 const rad=Math.PI/180
+const percent=new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1})
+
+function formatCoverage(fraction:number) {
+  if(fraction>0&&fraction<.0005)return '<'+percent.format(.001)
+  if(fraction<1&&fraction>.9995)return '>'+percent.format(.999)
+  return percent.format(fraction)
+}
 
 function NumberField({label,value,min,max,step=.1,onChange}) {
   const [draft,setDraft]=useState(String(value))
@@ -64,6 +71,9 @@ function App(){
   let interiorLight='Direct sun reaches the interior floor.'
   const houseModel=house?solveHouse(s,house,sun,altitude>0):null
   const light=houseModel??model
+  const floorArea=Math.abs(area(houseModel?.corners??model.interior))
+  const litArea=light.litRoom.reduce((total,patch)=>total+Math.abs(area(patch)),0)
+  const coverage=floorArea>0?Math.min(1,litArea/floorArea):0
   if (!light.litRoom.length) {
     if (!(houseModel?.hasGlass??model.glass.length)) interiorLight='Add a window or sliding door opening to see sunlight indoors.'
     else if (altitude<=0) interiorLight='The sun is below the horizon.'
@@ -299,7 +309,10 @@ function App(){
           })}
           {calibrating&&dots.map(([left,top],i)=><span className="marker" key={i} style={{left,top}}/>)}
         </div>
-        <p className="interior-light" role="status">{interiorLight}</p>
+        <div className="interior-summary">
+          <p className="interior-light" role="status">{interiorLight}</p>
+          <output className="interior-coverage" aria-live="off"><strong>{formatCoverage(coverage)}</strong> of interior floor in direct sun</output>
+        </div>
         <div className="legend">
           {[[colors.sun,'Direct sun'],[colors.shade,'Shade'],[colors.room,'Indoor sun'],[colors.canopy,'Awning'],['#4de2ee','Clear glazing']].map(([color,label])=><span key={label}><i className="key" style={{background:color}}/>{label}</span>)}
           <small>Grid spacing 1 m</small>
