@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import {planDirection} from './directions'
 import {intersect, subtract, type Polygon, type Point, type Vertex} from './geometry'
 
 export const colors={shade:'#243344',sun:'#ffd486',room:'#ffbc5e',canopy:'#af5044'}
@@ -24,11 +25,12 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
   let camera:T.Camera=plan, worldSpan=1, width=1,height=1
   let bounds={left:-5,right:5,back:-6,front:5}
   let texture:T.Texture|null=null, textureUrl='', homeSet=false
-  let northX=0, northZ=1
+  let north=planDirection(0,0)
   const render=()=>{
     renderer.render(scene,camera)
     // Project true north onto the active camera's screen axes.
     const axes=camera.matrixWorld.elements
+    const [northX,northZ]=north
     const right=axes[0]*northX+axes[2]*northZ
     const up=axes[4]*northX+axes[6]*northZ
     northIndicator.style.setProperty('--north-angle',Math.atan2(right,up)+'rad')
@@ -89,9 +91,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
 
   function draw(s,model,view,img,houseModel=null,selectedWall=-1,placingCorner=false) {
     camera=view==='plan'?plan:perspective
-    const bearing=s.bearing*Math.PI/180
-    northX=-Math.sin(bearing)
-    northZ=Math.cos(bearing)
+    north=planDirection(0,s.bearing)
     controls.enabled=view==='orbit'
     clear()
     const {patio,interior,awning,litPatio,litRoom,wall:panels,glass,facadeShade,frontLit}=model

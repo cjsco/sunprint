@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {getPosition} from 'suncalc'
+import {sunDirection} from './directions'
 import tzLookup from 'tz-lookup'
 import {DateTime} from 'luxon'
 import {solve,type Point} from './geometry'
@@ -58,8 +59,7 @@ function App(){
   const clock=[hour,mins].map(v=>String(v).padStart(2,'0')).join(':')
   const instant=DateTime.fromISO(date+'T'+clock,{zone:location.zone})
   const {azimuth,altitude}=getPosition(instant.toJSDate(),location.lat,location.lon)
-  const relative=(azimuth-s.bearing)*rad, elevation=altitude*rad
-  const sun:[number,number,number]=[Math.sin(relative)*Math.cos(elevation),Math.sin(elevation),Math.cos(relative)*Math.cos(elevation)]
+  const sun=sunDirection(azimuth,altitude,s.bearing)
   const model=solve(s,sun,altitude>0)
   let interiorLight='Direct sun reaches the interior floor.'
   const houseModel=house?solveHouse(s,house,sun,altitude>0):null
