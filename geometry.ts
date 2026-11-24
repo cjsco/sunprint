@@ -25,7 +25,10 @@ function halfPlane(poly: Polygon,a: Point,b: Point,side: number): Polygon {
 
 export function intersect(poly: Polygon, clip: Polygon): Polygon {
   if (!valid(clip)) return []
-  const edges=ccw(clip)
+  const edges=ccw(clip).filter((p,i,all)=>{
+    const next=all[(i+1)%all.length]
+    return Math.hypot(p[0]-next[0],p[1]-next[1])>1e-9
+  })
   const result=edges.reduce((p,a,i)=>halfPlane(p,a,edges[(i+1)%edges.length],1),poly)
   return valid(result) ? result : []
 }
@@ -33,7 +36,10 @@ export function intersect(poly: Polygon, clip: Polygon): Polygon {
 export function subtract(poly: Polygon, clip: Polygon): Polygon[] {
   if (!valid(poly)) return []
   if (!valid(clip)) return [poly]
-  const edges=ccw(clip), pieces: Polygon[]=[]
+  const edges=ccw(clip).filter((p,i,all)=>{
+    const next=all[(i+1)%all.length]
+    return Math.hypot(p[0]-next[0],p[1]-next[1])>1e-9
+  }), pieces: Polygon[]=[]
   for (let i=0; i<edges.length && valid(poly); i++) {
     const a=edges[i], b=edges[(i+1)%edges.length]
     const outside=halfPlane(poly,a,b,-1)

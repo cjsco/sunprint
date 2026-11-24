@@ -67,8 +67,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--bind", default="127.0.0.1")
+    parser.add_argument("--dist", type=Path, default=Path(__file__).resolve().parent / "dist")
     options = parser.parse_args()
-    dist = Path(__file__).resolve().parent / "dist"
+    dist = options.dist.resolve()
     if not (dist / "index.html").is_file():
         parser.error("Build the app before starting the server")
     handler = partial(PlannerHandler, directory=str(dist))

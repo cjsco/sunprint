@@ -6,6 +6,8 @@ import {DateTime} from 'luxon'
 import {solve,type Point} from './geometry'
 import {makeScene,colors} from './scene'
 import {initial,loadProject,saveProject,type Location,type Plan,type Setting,type View} from './project'
+import {openingError,outlineError,seedHouse,solveHouse,type House} from './house'
+import {HouseEditor} from './house-editor'
 import './style.css'
 
 const rad=Math.PI/180
@@ -31,6 +33,10 @@ function App(){
   const [searching,setSearching]=useState(false)
   const [status,setStatus]=useState('')
   const [view,setView]=useState<View>('plan')
+  const [house,setHouse]=useState<House|null>(null)
+  const [selectedWall,setSelectedWall]=useState(0)
+  const [placingCorner,setPlacingCorner]=useState(false)
+  const [houseMessage,setHouseMessage]=useState('')
   const [fileBusy,setFileBusy]=useState(false)
   const [fileMessage,setFileMessage]=useState('')
   const fileInput=useRef<HTMLInputElement>(null)
@@ -54,11 +60,13 @@ function App(){
   const sun:[number,number,number]=[Math.sin(relative)*Math.cos(elevation),Math.sin(elevation),Math.cos(relative)*Math.cos(elevation)]
   const model=solve(s,sun,altitude>0)
   let interiorLight='Direct sun reaches the interior floor.'
-  if (!model.litRoom.length) {
-    if (!model.glass.length) interiorLight='Add a window or sliding door opening to see sunlight indoors.'
+  const houseModel=house?solveHouse(s,house,sun,altitude>0):null
+  const light=houseModel??model
+  if (!light.litRoom.length) {
+    if (!(houseModel?.hasGlass??model.glass.length)) interiorLight='Add a window or sliding door opening to see sunlight indoors.'
     else if (altitude<=0) interiorLight='The sun is below the horizon.'
-    else if (!model.frontLit) interiorLight='The sun is behind the wall.'
-    else if (!model.openingLit) interiorLight='The awning fully shades the opening.'
+    else if (!light.frontLit) interiorLight=house?'The sun is behind the walls with glazing.':'The sun is behind the wall.'
+    else if (!light.openingLit) interiorLight=house?'All sun-facing openings are shaded.':'The awning fully shades the opening.'
     else interiorLight='Sun passes through the opening, but misses the modeled interior floor.'
   }
 
@@ -78,17 +86,21 @@ function App(){
   useLayoutEffect(()=>{
     const current=scene.current
     if(!current) return
-    current.draw(s,model,view,img)
+    current.draw(s,model,view,img,houseModel,selectedWall,placingCorner)
     const mpp=current.scale()
     const target=mpp*100
     const magnitude=10**Math.floor(Math.log10(target))
     const value=([5,2,1].find(n=>n*magnitude<=target)??1)*magnitude
     setScale({width:value/mpp,value})
     setDots(points.map(current.screen))
-  },[s,minute,date,location,view,img,revision,points])
+  },[s,minute,date,location,view,img,revision,points,house,selectedWall,placingCorner])
 
   function field(key:Setting,label:string,min:number,max:number,step=.1) {
-    return <NumberField label={label} min={min} max={max} step={step} value={s[key]} onChange={value=>setS(old=>({...old,[key]:value}))}/>
+    return <NumberField label={label} min={min} max={max} step={step} value={s[key]} onChange={value=>{
+      if(key==='height'&&house&&openingError(house,value)){setHouseMessage('Increase the wall height or shorten the openings.');return}
+      setHouseMessage('')
+      setS(old=>({...old,[key]:value}))
+    }}/>
   }
 
   async function search(e) {
@@ -136,7 +148,7 @@ function App(){
     setFileBusy(true)
     setFileMessage('')
     try {
-      await saveProject({settings:s,location,date,minute,view,plan:img})
+      await saveProject({settings:s,location,date,minute,view,house,plan:img})
       setFileMessage('Project downloaded.')
     } catch {
       setFileMessage('Could not save the project. Try again.')
@@ -152,6 +164,9 @@ function App(){
       ++uploadRequest.current
       setViewMode(project.view)
       setS(project.settings)
+      setHouse(project.house)
+      setSelectedWall(0)
+      setHouseMessage('')
       setLocation(project.location)
       setDate(project.date)
       setMinute(project.minute)
@@ -166,6 +181,15 @@ function App(){
   }
 
   function pick(e:React.MouseEvent) {
+    if (placingCorner&&house) {
+      const point=scene.current?.pick(e.clientX,e.clientY)
+      if(!point)return
+      const updated:House={...house,corners:house.corners.map((p,i)=>i===selectedWall?point.map(v=>Math.round(v*100)/100) as Point:p)}
+      const problem=outlineError(updated.corners)||openingError(updated,s.height)
+      setHouseMessage(problem)
+      if(!problem){setHouse(updated);setPlacingCorner(false)}
+      return
+    }
     if(!calibrating || !img || points.length===2)return
     const p=scene.current?.pick(e.clientX,e.clientY)
     if(!p)return
@@ -189,7 +213,7 @@ function App(){
     setCalibrating(false);setPoints([]);setError('')
   }
 
-  function setViewMode(mode:View){setView(mode);setCalibrating(false);setPoints([]);setError('')}
+  function setViewMode(mode:View){setView(mode);setPlacingCorner(false);setCalibrating(false);setPoints([]);setError('')}
 
   return <main>
     <header><h1>Sunprint</h1><p>See where sunlight and shade fall in and around your home.</p></header>
@@ -220,17 +244,26 @@ function App(){
           {s.mount-(s.projection*s.extension/100)*Math.sin(s.tilt*rad)<0&&<small className="error">The awning’s front edge is below ground at this extension.</small>}</div>
         </details>
         <details><summary>Wall, patio and interior</summary><div className="fields">
-          {field('bearing','Wall faces (° true)',0,360,1)}{field('span','Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{field('patio','Patio depth (m)',.5,30)}{field('interior','Interior depth (m)',.5,30)}
+          {field('bearing',house?'Plan down direction (° true)':'Wall faces (° true)',0,360,1)}{field('span',house?'Patio width (m)':'Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{field('patio','Patio depth (m)',.5,30)}{!house&&field('interior','Interior depth (m)',.5,30)}
           </div><small>Bearings run clockwise from true north.</small></details>
-        <details><summary>Window or sliding door</summary><div className="fields">
+        <details><summary>Exterior walls and glazing</summary>
+          {house?<HouseEditor house={house} height={s.height} wall={selectedWall}
+            onWall={wall=>{setSelectedWall(wall);setPlacingCorner(false);setHouseMessage('')}}
+            onChange={updated=>{setHouse(updated);setHouseMessage('')}}
+            placing={placingCorner} onPlace={()=>{setPlacingCorner(!placingCorner);setView('plan');setCalibrating(false);setPoints([]);setHouseMessage('')}}/>
+            :<div className="stack"><small>Create a closed outline from the current wall and interior floor, then edit its corners and add glazing to any wall.</small>
+            <button onClick={()=>{setHouse(seedHouse(s));setSelectedWall(0);setViewMode('plan')}}>Create house outline</button></div>}
+          {houseMessage&&<small role="alert" className="error">{houseMessage}</small>}
+        </details>
+        {!house&&<details><summary>Window or sliding door</summary><div className="fields">
           {field('glassWidth','Opening width (m)',0,30)}{field('glassHeight','Opening height (m)',0,15)}{field('sill','Sill height (m)',0,15)}{field('glassX','Along wall (m)',-15,15)}
-          </div></details>
+          </div></details>}
         <details><summary>Floorplan image</summary><div className="stack">
           <label>Choose an image<input type="file" accept="image/*" onChange={e=>{upload(e.currentTarget.files?.[0]);e.currentTarget.value=''}}/></label>
           <small>The image stays in this browser tab and can span both floors.</small>
           {img&&<><small>{img.name}</small><div className="fields">
             {[['x','Along wall (m)',-100,100],['z','Toward patio (m)',-100,100],['angle','Rotation (°)',-360,360],['width','Image width (m)',.05,500]].map(([key,label,min,max])=><NumberField key={key} label={label} min={min} max={max} step="any" value={Number(img[key].toFixed(3))} onChange={value=>setImage({...img,[key]:value})}/>)}
-            </div><div className="lookup"><button onClick={()=>{setCalibrating(!calibrating);setPoints([]);setView('plan');setError('')}}>{calibrating?'Cancel calibration':'Calibrate scale'}</button><button onClick={()=>{++uploadRequest.current;setImage(null);setCalibrating(false);setPoints([]);setError('')}}>Remove</button></div>
+            </div><div className="lookup"><button onClick={()=>{setCalibrating(!calibrating);setPlacingCorner(false);setPoints([]);setView('plan');setError('')}}>{calibrating?'Cancel calibration':'Calibrate scale'}</button><button onClick={()=>{++uploadRequest.current;setImage(null);setCalibrating(false);setPoints([]);setError('')}}>Remove</button></div>
             {calibrating&&<><small role="status">{points.length===2?'Enter the real distance between the points.':'Select two points a known distance apart on the plan.'}</small><NumberField label="Real distance (m)" value={distance} min={.01} max={500} step="any" onChange={setDistance}/><button disabled={points.length!==2} onClick={calibrate}>Apply scale</button></>}
           </>}
           {error&&<small className="error" role="alert">{error}</small>}
@@ -246,8 +279,8 @@ function App(){
           </>}
           <output aria-live="off">{altitude>0?'Sun '+azimuth.toFixed(0)+'° bearing · '+altitude.toFixed(0)+'° elevation':'Sun below horizon'}</output>
         </div>
-        <div ref={host} className={'viewport'+(calibrating?' calibrating':'')} onClick={pick}>
-          <div className="viewhint">{rendererError || (view==='plan'?'Patio below wall · interior above':'Drag to orbit · scroll to zoom')}</div>
+        <div ref={host} className={'viewport'+(calibrating||placingCorner?' calibrating':'')} onClick={pick}>
+          <div className="viewhint">{rendererError || (placingCorner?'Click the new corner position':view==='plan'?(house?'Selected wall shown in gold':'Patio below wall · interior above'):'Drag to orbit · scroll to zoom')}</div>
           {view==='plan'&&scale.width>0&&<div className="scale" style={{width:scale.width}}>{+scale.value.toPrecision(3)} m</div>}
           {calibrating&&dots.map(([left,top],i)=><span className="marker" key={i} style={{left,top}}/>)}
         </div>

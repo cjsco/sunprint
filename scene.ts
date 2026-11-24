@@ -12,7 +12,7 @@ export function makeScene(host: HTMLElement) {
   scene.add(stage)
   const renderer=new T.WebGLRenderer({antialias:true})
   renderer.setPixelRatio(Math.min(devicePixelRatio,2))
-  renderer.domElement.setAttribute('aria-label','Awning, floorplan and sunlight visualization')
+  renderer.domElement.setAttribute('aria-label','Floorplan and sunlight visualization')
   host.prepend(renderer.domElement)
   const perspective=new T.PerspectiveCamera(43,1,.05,250)
   const plan=new T.OrthographicCamera(-1,1,1,-1,.1,250)
@@ -21,7 +21,8 @@ export function makeScene(host: HTMLElement) {
   controls.maxPolarAngle=Math.PI/2-.035
   controls.maxDistance=100
   controls.minDistance=2
-  let camera:T.Camera=plan, worldSpan=1, width=1,height=1, dims={span:10,patio:5,interior:6}
+  let camera:T.Camera=plan, worldSpan=1, width=1,height=1
+  let bounds={left:-5,right:5,back:-6,front:5}
   let texture:T.Texture|null=null, textureUrl='', homeSet=false
   const render=()=>renderer.render(scene,camera)
   controls.addEventListener('change',render)
@@ -30,12 +31,12 @@ export function makeScene(host: HTMLElement) {
     width=Math.max(host.clientWidth,1)
     height=Math.max(host.clientHeight,1)
     const aspect=width/height
-    worldSpan=Math.max(dims.span+1.6,(dims.patio+dims.interior+1.6)*aspect)
+    worldSpan=Math.max(bounds.right-bounds.left+1.6,(bounds.front-bounds.back+1.6)*aspect)
     const vertical=worldSpan/aspect
     plan.left=-worldSpan/2; plan.right=worldSpan/2; plan.top=vertical/2; plan.bottom=-vertical/2
-    const center=(dims.patio-dims.interior)/2
-    plan.position.set(0,60,center)
-    plan.lookAt(0,0,center)
+    const x=(bounds.left+bounds.right)/2,z=(bounds.front+bounds.back)/2
+    plan.position.set(x,60,z)
+    plan.lookAt(x,0,z)
     plan.updateProjectionMatrix()
     plan.updateMatrixWorld()
     perspective.aspect=aspect
@@ -45,8 +46,8 @@ export function makeScene(host: HTMLElement) {
   }
 
   function home(inside=false) {
-    const size=Math.max(dims.span,dims.patio+dims.interior,6)
-    controls.target.set(0,.65,(dims.patio-dims.interior)/2)
+    const size=Math.max(bounds.right-bounds.left,bounds.front-bounds.back,6)
+    controls.target.set((bounds.left+bounds.right)/2,.65,(bounds.front+bounds.back)/2)
     perspective.position.copy(controls.target).add(new T.Vector3(size*.74,size*.78,size*(inside ? -.94 : .94)))
     controls.update()
     render()
@@ -78,38 +79,70 @@ export function makeScene(host: HTMLElement) {
     stage.add(object)
   }
 
-  function draw(s,model,view,img) {
-    dims=s
+  function draw(s,model,view,img,houseModel=null,selectedWall=-1,placingCorner=false) {
     camera=view==='plan'?plan:perspective
     controls.enabled=view==='orbit'
     clear()
     const {patio,interior,awning,litPatio,litRoom,wall:panels,glass,facadeShade,frontLit}=model
-    surface(floor(patio),'#a9a596')
-    surface(floor(interior),'#a29b89')
+    const patios=houseModel?.patios??[patio], rooms=houseModel?.rooms??[interior]
+    const combined=[...patios,...rooms]
+    const xs=combined.flat().map(p=>p[0]),zs=combined.flat().map(p=>p[1])
+    bounds={left:Math.min(...xs),right:Math.max(...xs),back:Math.min(...zs),front:Math.max(...zs)}
+    patios.forEach(p=>surface(floor(p),'#a9a596'))
+    rooms.forEach(p=>surface(floor(p),'#a29b89'))
     if (img && texture) {
       const angle=img.angle*Math.PI/180, c=Math.cos(angle),d=Math.sin(angle)
       const w=img.width,h=w/img.aspect
       const toWorld=([u,v]:Point):Point=>[img.x+u*c-v*d,img.z+u*d+v*c]
       const bounds=([[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]] as Point[]).map(toWorld)
-      for (const ground of [patio,interior]) {
+      if (placingCorner) surface(floor(bounds,-.003),'#ffffff',.65,texture,[[0,1],[1,1],[1,0],[0,0]])
+      for (const ground of combined) {
         const clipped=intersect(bounds,ground)
         const uv=clipped.map(([x,z]):Point=>[.5+((x-img.x)*c+(z-img.z)*d)/w,.5-(-(x-img.x)*d+(z-img.z)*c)/h])
         surface(floor(clipped,.004),'#ffffff',1,texture,uv,1)
       }
     }
-    for (const [ground,lit] of [[patio,litPatio],[interior,litRoom]]) {
-      const shaded=lit.reduce((pieces,patch)=>pieces.flatMap(p=>subtract(p,patch)),[ground])
+    for (const indoor of [false,true]) {
+      const ground=indoor?rooms:patios
+      const lit=indoor?(houseModel?.litRoom??litRoom):(houseModel?.litPatio??litPatio)
+      const shaded=lit.reduce((pieces,patch)=>pieces.flatMap(p=>intersect(p,patch).length?subtract(p,patch):[p]),ground)
       shaded.forEach(p=>surface(floor(p,.008),colors.shade,.55,null,null,2))
       for (const patch of lit) {
-        const indoor=ground===interior
         surface(floor(patch,.008),indoor?colors.room:colors.sun,indoor ? .59 : .43,null,null,2)
-        if (indoor) line(floor([...patch,patch[0]],.016),'#fff0af',.95,4)
+        if (indoor&&!houseModel) line(floor([...patch,patch[0]],.016),'#fff0af',.95,4)
       }
     }
-    const half=s.span/2
-    for(let x=Math.ceil(-half);x<=half;x++) line([[x,.011,-s.interior],[x,.011,s.patio]],'#f4fbf7',.17,3)
-    for(let z=Math.ceil(-s.interior);z<=s.patio;z++) line([[-half,.011,z],[half,.011,z]],'#f4fbf7',.17,3)
-    for (const ground of [patio,interior]) line(floor([...ground,ground[0]],.014),'#d5dbce',.8,4)
+    for(let x=Math.ceil(bounds.left);x<=bounds.right;x++) line([[x,.011,bounds.back],[x,.011,bounds.front]],'#f4fbf7',.17,3)
+    for(let z=Math.ceil(bounds.back);z<=bounds.front;z++) line([[bounds.left,.011,z],[bounds.right,.011,z]],'#f4fbf7',.17,3)
+    for (const ground of [patio,houseModel?.corners??interior]) line(floor([...ground,ground[0]],.014),'#d5dbce',.8,4)
+    if(placingCorner&&img) {
+      const rad=img.angle*Math.PI/180,c=Math.abs(Math.cos(rad)),d=Math.abs(Math.sin(rad))
+      const dx=(c*img.width+d*img.width/img.aspect)/2,dz=(d*img.width+c*img.width/img.aspect)/2
+      bounds={left:Math.min(bounds.left,img.x-dx),right:Math.max(bounds.right,img.x+dx),
+        back:Math.min(bounds.back,img.z-dz),front:Math.max(bounds.front,img.z+dz)}
+    }
+    if(houseModel) {
+      houseModel.facades.forEach((facade,i)=>{
+        const {a,b,solid,glass,shades,facesSun,toWorld}=facade
+        if(view==='orbit') {
+          solid.forEach(p=>surface(p.map(v=>toWorld(v)),facesSun?'#ccbaa5':'#79858a'))
+          shades.forEach(p=>surface(p.map(v=>toWorld(v,.005)),colors.shade,.62,null,null,2))
+          glass.forEach(p=>{
+            surface(p.map(v=>toWorld(v,.001)),'#8bd4dc',.24,null,null,3)
+            line([...p,p[0]].map(v=>toWorld(v,.008)),'#c7e7e5')
+          })
+        } else {
+          line(floor([a,b],.025),i===selectedWall?'#ffd486':'#e2ebe5')
+          glass.forEach(p=>line([toWorld([p[0][0],.029]),toWorld([p[1][0],.029])],'#4de2ee'))
+        }
+      })
+      const canopy:Vertex[]=houseModel.awning
+      if(view==='orbit')surface(canopy,colors.canopy)
+      if(canopy.length)line([...canopy,canopy[0]].map(([x,y,z]):Vertex=>[x,view==='orbit'?y:.03,z]),'#fb8876')
+      if(!homeSet && view==='orbit') {homeSet=true;home()}
+      resize()
+      return
+    }
     if(view==='orbit') {
       panels.forEach(p=>surface(wall(p),frontLit?'#ccbaa5':'#79858a'))
       facadeShade.forEach(p=>surface(wall(p,.005),colors.shade,.62,null,null,2))
