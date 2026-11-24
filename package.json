@@ -12,5 +12,7 @@
   },
   "scripts": {
     "build": "vite build"
-  }
+  },
+  "name": "sunprint",
+  "private": true
 }

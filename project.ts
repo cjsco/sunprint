@@ -6,7 +6,8 @@ export type Plan={url:string,name:string,aspect:number,width:number,angle:number
 export type Location={lat:number,lon:number,name:string,zone:string}
 export type View='plan'|'orbit'
 type Project={settings:typeof initial,location:Location,date:string,minute:number,view:View,plan:Plan|null}
-const format='awning-shade-planner'
+const format='sunprint'
+const legacyFormat='awning-shade-planner'
 const limits:Record<Setting,[number,number]>={
   span:[1,30],height:[.5,15],patio:[.5,30],interior:[.5,30],bearing:[0,360],
   width:[.1,30],projection:[.1,15],extension:[0,100],mount:[.1,15],tilt:[0,60],
@@ -37,7 +38,7 @@ export async function saveProject(project:Project) {
   const url=URL.createObjectURL(new Blob([body],{type:'application/json'}))
   const link=document.createElement('a')
   link.href=url
-  link.download='awning-shade-project.json'
+  link.download='sunprint-project.json'
   document.body.append(link)
   link.click()
   link.remove()
@@ -48,7 +49,7 @@ export async function loadProject(file:File):Promise<Project> {
   let saved
   try { saved=JSON.parse(await file.text()) }
   catch { throw new Error('Choose a valid planner project JSON file.') }
-  if(saved?.format!==format)throw new Error('This file is not an Awning Shade Planner project.')
+  if(saved?.format!==format && saved?.format!==legacyFormat)throw new Error('This file is not an Sunprint project.')
   if(saved.version!==1)throw new Error('This project was saved in an unsupported format version.')
   const {settings,location,date,minute,view,floorplan}=saved
   const keys=Object.keys(limits) as Setting[]

@@ -50,7 +50,7 @@ class PlannerHandler(SimpleHTTPRequestHandler):
                 last_request = time.monotonic()
                 request = Request(
                     PHOTON + "?" + urlencode({"q": query, "limit": 6}),
-                    headers={"User-Agent": "AwningShadePlanner/1.0", "Accept": "application/json"},
+                    headers={"User-Agent": "Sunprint/1.0", "Accept": "application/json"},
                 )
                 try:
                     with urlopen(request, timeout=7) as response:
@@ -73,5 +73,5 @@ if __name__ == "__main__":
         parser.error("Build the app before starting the server")
     handler = partial(PlannerHandler, directory=str(dist))
     with ThreadingHTTPServer((options.bind, options.port), handler) as server:
-        print(f"Serving Awning Shade Planner on {options.bind}:{options.port}", flush=True)
+        print(f"Serving Sunprint on {options.bind}:{options.port}", flush=True)
         server.serve_forever()

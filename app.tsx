@@ -192,7 +192,7 @@ function App(){
   function setViewMode(mode:View){setView(mode);setCalibrating(false);setPoints([]);setError('')}
 
   return <main>
-    <header><h1>Awning Shade Planner</h1><p>Explore shade on your patio and direct sunlight through your window or sliding door.</p></header>
+    <header><h1>Sunprint</h1><p>See where sunlight and shade fall in and around your home.</p></header>
     <div className="project-actions">
       <button disabled={fileBusy} onClick={downloadProject}>Save project</button>
       <button disabled={fileBusy} onClick={()=>fileInput.current?.click()}>Load project</button>
