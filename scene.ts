@@ -6,7 +6,7 @@ export const colors={shade:'#243344',sun:'#ffd486',room:'#ffbc5e',canopy:'#af504
 const floor = (p: Point[],h=0):Vertex[]=>p.map(([x,z])=>[x,h,z])
 const wall = (p: Point[],z=0):Vertex[]=>p.map(([x,y])=>[x,y,z])
 
-export function makeScene(host: HTMLElement) {
+export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
   const scene=new T.Scene(), stage=new T.Group()
   scene.background=new T.Color('#263439')
   scene.add(stage)
@@ -24,7 +24,15 @@ export function makeScene(host: HTMLElement) {
   let camera:T.Camera=plan, worldSpan=1, width=1,height=1
   let bounds={left:-5,right:5,back:-6,front:5}
   let texture:T.Texture|null=null, textureUrl='', homeSet=false
-  const render=()=>renderer.render(scene,camera)
+  let northX=0, northZ=1
+  const render=()=>{
+    renderer.render(scene,camera)
+    // Project true north onto the active camera's screen axes.
+    const axes=camera.matrixWorld.elements
+    const right=axes[0]*northX+axes[2]*northZ
+    const up=axes[4]*northX+axes[6]*northZ
+    northIndicator.style.setProperty('--north-angle',Math.atan2(right,up)+'rad')
+  }
   controls.addEventListener('change',render)
 
   function resize() {
@@ -81,6 +89,9 @@ export function makeScene(host: HTMLElement) {
 
   function draw(s,model,view,img,houseModel=null,selectedWall=-1,placingCorner=false) {
     camera=view==='plan'?plan:perspective
+    const bearing=s.bearing*Math.PI/180
+    northX=-Math.sin(bearing)
+    northZ=Math.cos(bearing)
     controls.enabled=view==='orbit'
     clear()
     const {patio,interior,awning,litPatio,litRoom,wall:panels,glass,facadeShade,frontLit}=model

@@ -51,6 +51,7 @@ function App(){
   const [wallEndpoints,setWallEndpoints]=useState<number[][]>([])
   const [revision,refresh]=useState(0)
   const host=useRef<HTMLDivElement>(null)
+  const northIndicator=useRef<HTMLDivElement>(null)
   const scene=useRef<ReturnType<typeof makeScene>|null>(null)
   const uploadRequest=useRef(0)
   const hour=Math.floor(minute/60), mins=minute%60
@@ -72,7 +73,7 @@ function App(){
   }
 
   useLayoutEffect(()=>{
-    try{scene.current=makeScene(host.current!)}catch{setRendererError('WebGL is unavailable in this browser. Open the planner in a browser with hardware acceleration enabled.');return}
+    try{scene.current=makeScene(host.current!,northIndicator.current!)}catch{setRendererError('WebGL is unavailable in this browser. Open the planner in a browser with hardware acceleration enabled.');return}
     const observer=new ResizeObserver(()=>refresh(n=>n+1))
     observer.observe(host.current!)
     return ()=>{observer.disconnect();scene.current?.dispose();scene.current=null}
@@ -284,6 +285,9 @@ function App(){
         </div>
         <div ref={host} className={'viewport'+(calibrating||placingCorner?' calibrating':'')} onClick={pick}>
           <div className="viewhint">{rendererError || (placingCorner?'Click the new corner position':view==='plan'?(house?'Gold highlights the selected wall':'Patio below wall · interior above'):'Drag to orbit · scroll to zoom')}</div>
+          <div ref={northIndicator} className="north-indicator" role="img" aria-label="True north" title="True north" hidden={!!rendererError}>
+            <span aria-hidden="true">N</span><i aria-hidden="true"/>
+          </div>
           {view==='plan'&&scale.width>0&&<div className="scale" style={{width:scale.width}}>{+scale.value.toPrecision(3)} m</div>}
           {wallEndpoints.map(([left,top],i)=>{
             const other=wallEndpoints[1-i]
