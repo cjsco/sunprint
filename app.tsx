@@ -260,7 +260,7 @@ function App(){
     </div>
     <div className="layout">
       <aside aria-label="Simulation settings" tabIndex={0}>
-        <details open><summary>Location and time</summary>
+        <details open><summary>Location</summary>
           <div className="stack">
             <form className="lookup" onSubmit={search}><input aria-label="Street address" placeholder="Search street address" value={query} onChange={e=>setQuery(e.target.value)} maxLength={200}/><button disabled={searching||query.trim().length<3}>Search</button></form>
             <small role="status">{status}</small>
@@ -268,6 +268,10 @@ function App(){
             <small>{location.name} · {location.zone.replaceAll('_',' ')}</small>
             <small>Search by <a href="https://github.com/komoot/photon">Photon</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
             <details><summary>Enter coordinates</summary><form className="stack" onSubmit={manual}><div className="fields"><label>Latitude<input defaultValue={location.lat} key={location.lat} name="latitude" type="number" step="any" min="-90" max="90" required/></label><label>Longitude<input defaultValue={location.lon} key={location.lon} name="longitude" type="number" step="any" min="-180" max="180" required/></label></div><button>Use coordinates</button></form></details>
+          </div>
+        </details>
+        <details open><summary>Date and time</summary>
+          <div className="stack">
             <label>Date<input type="date" required value={date} onChange={e=>{if(e.currentTarget.valueAsDate)setDate(e.currentTarget.value)}}/></label>
             <label>Local time · <strong>{instant.toFormat('HH:mm ZZZZ')}</strong><input type="range" min={0} max={1439} step={1} value={minute} onChange={e=>setMinute(e.currentTarget.valueAsNumber)}/></label>
             {instant.toFormat('HH:mm')!==clock&&<small>{clock} is skipped by daylight saving. Showing the equivalent time after the clock change.</small>}
