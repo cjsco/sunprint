@@ -3,7 +3,9 @@ import {area,intersect,rect,solve,subtract,type Point,type Polygon,type Vertex} 
 
 export type Opening={wall:number,center:number,width:number,height:number,sill:number}
 export type Eave={wall:number,height:number,projection:number,span:Point|null}
-export type House={corners:Point[],openings:Opening[],eaves:Eave[],awningWall:number}
+export type OutdoorGround={around:boolean,left:number,right:number,top:number,bottom:number}
+export type House={corners:Point[],openings:Opening[],eaves:Eave[],awningWall:number,ground?:OutdoorGround}
+export const maxGroundMargin=50
 const epsilon=1e-6
 const orientation=(a:Point,b:Point,c:Point)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
 const between=(a:number,b:number,c:number)=>c>=Math.min(a,b)-epsilon&&c<=Math.max(a,b)+epsilon
@@ -138,8 +140,14 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
   const clockwise=area(corners)<0
   const rooms=ShapeUtils.triangulateShape(corners.map(([x,z])=>new Vector2(x,z)),[])
     .map(indices=>indices.map(i=>corners[i]))
-  const patio=rect(-s.span/2,0,s.span/2,s.patio)
-  const patios=rooms.reduce(carve,[patio])
+  const ground=house.ground
+  let outdoorBoundary=rect(-s.span/2,0,s.span/2,s.patio)
+  if(ground?.around) {
+    const xs=corners.map(([x])=>x),zs=corners.map(([,z])=>z)
+    outdoorBoundary=rect(Math.min(...xs)-ground.left,Math.min(...zs)-ground.top,
+      Math.max(...xs)+ground.right,Math.max(...zs)+ground.bottom)
+  }
+  const patios=rooms.reduce(carve,[outdoorBoundary])
   const walls=corners.map((a,i)=>{
     const b=corners[(i+1)%corners.length],length=wallLength(corners,i)
     const ux=(b[0]-a[0])/length,uz=(b[1]-a[1])/length
@@ -202,6 +210,6 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
   for(const patch of blockers.reduce(carve,candidates)) {
     litRoom.push(...litRoom.reduce(carve,[patch]))
   }
-  return {rooms,patios,patio,awning,eaves,litPatio,litRoom,openingLit,frontLit,facades,corners,
+  return {rooms,patios,outdoorBoundary,awning,eaves,litPatio,litRoom,openingLit,frontLit,facades,corners,
     hasGlass:openings.length>0}
 }

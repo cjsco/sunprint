@@ -61,7 +61,7 @@ export function HouseEditor({house,height,wall,awningOffset,onWall,onChange,onPl
     const splitMount=awningWall===wall
     const secondHalf=splitMount&&awningOffset>=0
     const offset=splitMount?awningOffset+(secondHalf?-length/4:length/4):undefined
-    if(apply({corners:[...corners.slice(0,wall+1),middle,...corners.slice(wall+1)],
+    if(apply({...house,corners:[...corners.slice(0,wall+1),middle,...corners.slice(wall+1)],
       openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall+1}:o),
       eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall+1}:item),
       awningWall:awningWall>wall||secondHalf?awningWall+1:awningWall},offset)) {
@@ -79,7 +79,7 @@ export function HouseEditor({house,height,wall,awningOffset,onWall,onChange,onPl
       setError('Remove the eaves on the two adjoining walls before removing this corner.')
       return
     }
-    if(apply({corners:corners.filter((_,i)=>i!==wall),openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall-1}:o),
+    if(apply({...house,corners:corners.filter((_,i)=>i!==wall),openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall-1}:o),
       eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall-1}:item),
       awningWall:awningWall>wall?awningWall-1:awningWall})){
       setEditing(null)

@@ -58,6 +58,9 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
 
   function home(inside=false) {
     const size=Math.max(bounds.right-bounds.left,bounds.front-bounds.back,6)
+    controls.maxDistance=Math.max(100,size*3)
+    perspective.far=Math.max(250,size*5)
+    perspective.updateProjectionMatrix()
     controls.target.set((bounds.left+bounds.right)/2,.65,(bounds.front+bounds.back)/2)
     perspective.position.copy(controls.target).add(new T.Vector3(size*.74,size*.78,size*(inside ? -.94 : .94)))
     controls.update()
@@ -128,7 +131,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     }
     for(let x=Math.ceil(bounds.left);x<=bounds.right;x++) line([[x,.011,bounds.back],[x,.011,bounds.front]],'#f4fbf7',.17,3)
     for(let z=Math.ceil(bounds.back);z<=bounds.front;z++) line([[bounds.left,.011,z],[bounds.right,.011,z]],'#f4fbf7',.17,3)
-    for (const ground of [patio,houseModel?.corners??interior]) line(floor([...ground,ground[0]],.014),'#d5dbce',.8,4)
+    for (const ground of [houseModel?.outdoorBoundary??patio,houseModel?.corners??interior]) line(floor([...ground,ground[0]],.014),'#d5dbce',.8,4)
     if(showFullPlan&&img) {
       const rad=img.angle*Math.PI/180,c=Math.abs(Math.cos(rad)),d=Math.abs(Math.sin(rad))
       const dx=(c*img.width+d*img.width/img.aspect)/2,dz=(d*img.width+c*img.width/img.aspect)/2

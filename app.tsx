@@ -7,11 +7,15 @@ import {DateTime,IANAZone} from 'luxon'
 import {area,effectiveAwningLength,solve,type Point} from './geometry'
 import {makeScene,colors} from './scene'
 import {initial,loadProject,saveProject,type Location,type Plan,type Setting,type View} from './project'
-import {eaveError,openingError,outlineError,seedHouse,solveHouse,type House} from './house'
+import {eaveError,maxGroundMargin,openingError,outlineError,seedHouse,solveHouse,type House} from './house'
 import {HouseEditor} from './house-editor'
 import './style.css'
 
 const rad=Math.PI/180
+const groundFields=[
+  ['left','Left of house (m)'],['right','Right of house (m)'],
+  ['top','Toward plan top (m)'],['bottom','Toward plan bottom (m)'],
+] as const
 const percent=new Intl.NumberFormat(undefined,{style:'percent',maximumFractionDigits:1})
 
 function formatCoverage(fraction:number) {
@@ -44,6 +48,7 @@ function App(){
   const [status,setStatus]=useState('')
   const [view,setView]=useState<View>('plan')
   const [house,setHouse]=useState<House|null>(null)
+  const ground=house?.ground
   const [selectedWall,setSelectedWall]=useState(0)
   const [placingCorner,setPlacingCorner]=useState(false)
   const [houseMessage,setHouseMessage]=useState('')
@@ -328,8 +333,26 @@ function App(){
           {effectiveExtension<s.extension-1e-6&&<small>Ground clearance limits extension to {+effectiveExtension.toFixed(1)}%.</small>}</div>
         </details>
         <details><summary>Wall, patio and interior</summary><div className="fields">
-          {field('bearing',house?'Plan down direction (° true)':'Wall faces (° true)',0,360)}{field('span',house?'Patio width (m)':'Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{field('patio','Patio depth (m)',.5,30)}{!house&&field('interior','Interior depth (m)',.5,30)}
+          {field('bearing',house?'Plan down direction (° true)':'Wall faces (° true)',0,360)}{!house?.ground?.around&&field('span',house?'Patio width (m)':'Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{!house?.ground?.around&&field('patio','Patio depth (m)',.5,30)}{!house&&field('interior','Interior depth (m)',.5,30)}
           </div><small>Bearings run clockwise from true north.</small></details>
+        <details><summary>Outdoor ground</summary>
+          <div className="stack">
+            {house?<><label>Ground layout<select aria-label="Ground layout" value={ground?.around?'around':'patio'}
+              onChange={event=>{
+                const around=event.target.value==='around'
+                const margins=ground??{left:s.patio,right:s.patio,top:s.patio,bottom:s.patio}
+                setHouse({...house,ground:{...margins,around}})
+              }}>
+              <option value="patio">Front patio</option>
+              <option value="around">Around the house</option>
+            </select></label>
+            {ground?.around&&<>
+              <small>Distances extend from the house’s outermost walls in the 2D plan.</small>
+              <div className="fields">{groundFields.map(([key,label])=><NumberField key={key} label={label}
+                min={0} max={maxGroundMargin} value={ground[key]} onChange={value=>setHouse({...house,ground:{...ground,[key]:value}})}/>)}</div>
+            </>}</>:<small>Create a house outline to configure ground on other sides of the house.</small>}
+          </div>
+        </details>
         <details><summary>Exterior walls, glazing and eaves</summary>
           {house?<HouseEditor house={house} height={s.height} wall={selectedWall} awningOffset={s.awningX}
             onWall={wall=>{setSelectedWall(wall);setPlacingCorner(false);setHouseMessage('')}}

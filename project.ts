@@ -1,6 +1,6 @@
 import {DateTime} from 'luxon'
 import {siteTimeZone} from './local-time'
-import {eaveError,openingError,outlineError,type House} from './house'
+import {eaveError,maxGroundMargin,openingError,outlineError,type House} from './house'
 
 export const initial={span:10,height:3.2,patio:5,interior:6,bearing:0,width:4,projection:3,extension:10,mount:2.75,tilt:10,awningX:0,glassX:0,glassWidth:3,glassHeight:2.2,sill:0}
 export type Setting=keyof typeof initial
@@ -41,6 +41,7 @@ export async function saveProject(project:Project) {
     version=2
     if(project.house.eaves.length)version=3
     if(project.house.awningWall!==0)version=4
+    if(project.house.ground)version=5
   }
   const body=JSON.stringify({format,version,...settings,floorplan},null,2)
   const url=URL.createObjectURL(new Blob([body],{type:'application/json'}))
@@ -58,7 +59,7 @@ export async function loadProject(file:File):Promise<Project> {
   try { saved=JSON.parse(await file.text()) }
   catch { throw new Error('Choose a valid planner project JSON file.') }
   if(saved?.format!==format && saved?.format!==legacyFormat)throw new Error('This file is not an Sunprint project.')
-  if(![1,2,3,4].includes(saved.version))throw new Error('This project was saved in an unsupported format version.')
+  if(![1,2,3,4,5].includes(saved.version))throw new Error('This project was saved in an unsupported format version.')
   const {settings,location,date,minute,utcOffset,view,floorplan}=saved
   const keys=Object.keys(limits) as Setting[]
   if(!keys.every(key=>within(settings?.[key],...limits[key]))||
@@ -91,7 +92,12 @@ export async function loadProject(file:File):Promise<Project> {
     if(!Number.isInteger(awningWall)||awningWall<0||awningWall>=corners.length) {
       throw new Error('The project contains an invalid awning wall.')
     }
-    house={corners,openings,eaves,awningWall}
+    const ground=saved.version>=5?saved.house?.ground:undefined
+    if(saved.version>=5&&(typeof ground?.around!=='boolean'||
+       ![ground.left,ground.right,ground.top,ground.bottom].every(margin=>within(margin,0,maxGroundMargin)))) {
+      throw new Error('The project contains invalid outdoor ground settings.')
+    }
+    house={corners,openings,eaves,awningWall,ground}
   }
   let plan:Plan|null=null
   if(floorplan!==null) {
