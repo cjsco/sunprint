@@ -259,7 +259,7 @@ function App(){
       <small role="status">{fileMessage}</small>
     </div>
     <div className="layout">
-      <aside>
+      <aside aria-label="Simulation settings" tabIndex={0}>
         <details open><summary>Location and time</summary>
           <div className="stack">
             <form className="lookup" onSubmit={search}><input aria-label="Street address" placeholder="Search street address" value={query} onChange={e=>setQuery(e.target.value)} maxLength={200}/><button disabled={searching||query.trim().length<3}>Search</button></form>
