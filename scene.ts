@@ -1,9 +1,10 @@
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {planDirection} from './directions'
+import type {solveHouse} from './house'
 import {intersect, subtract, type Polygon, type Point, type Vertex} from './geometry'
 
-export const colors={shade:'#243344',sun:'#ffd486',room:'#ffbc5e',canopy:'#af5044'}
+export const colors={shade:'#243344',sun:'#ffd486',room:'#ffbc5e',canopy:'#af5044',eave:'#98b6c6'}
 const floor = (p: Point[],h=0):Vertex[]=>p.map(([x,z])=>[x,h,z])
 const wall = (p: Point[],z=0):Vertex[]=>p.map(([x,y])=>[x,y,z])
 
@@ -89,7 +90,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     stage.add(object)
   }
 
-  function draw(s,model,view,img,houseModel=null,selectedWall=-1,showFullPlan=false) {
+  function draw(s,model,view,img,houseModel:ReturnType<typeof solveHouse>|null=null,selectedWall=-1,showFullPlan=false) {
     camera=view==='plan'?plan:perspective
     north=planDirection(0,s.bearing)
     controls.enabled=view==='orbit'
@@ -97,7 +98,8 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     const {patio,interior,awning,litPatio,litRoom,wall:panels,glass,facadeShade,frontLit}=model
     const patios=houseModel?.patios??[patio], rooms=houseModel?.rooms??[interior]
     const combined=[...patios,...rooms]
-    const xs=combined.flat().map(p=>p[0]),zs=combined.flat().map(p=>p[1])
+    const extents=[...combined.flat(),...(houseModel?.eaves??[]).flat().map(([x,,z]):Point=>[x,z])]
+    const xs=extents.map(p=>p[0]),zs=extents.map(p=>p[1])
     bounds={left:Math.min(...xs),right:Math.max(...xs),back:Math.min(...zs),front:Math.max(...zs)}
     patios.forEach(p=>surface(floor(p),'#a9a596'))
     rooms.forEach(p=>surface(floor(p),'#a29b89'))
@@ -156,6 +158,10 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
           glass.forEach(p=>line([toWorld([p[0][0],.029]),toWorld([p[1][0],.029])],'#4de2ee'))
         }
       })
+      for(const eave of houseModel.eaves) {
+        if(view==='orbit')surface(eave,colors.eave)
+        line([...eave,eave[0]].map(([x,y,z]):Vertex=>[x,view==='orbit'?y:.019,z]),'#badbe8')
+      }
       const canopy:Vertex[]=houseModel.awning
       if(view==='orbit')surface(canopy,colors.canopy)
       if(canopy.length)line([...canopy,canopy[0]].map(([x,y,z]):Vertex=>[x,view==='orbit'?y:.03,z]),'#fb8876')

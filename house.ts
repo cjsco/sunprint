@@ -2,7 +2,8 @@ import {ShapeUtils,Vector2} from 'three'
 import {area,intersect,rect,solve,subtract,type Point,type Polygon,type Vertex} from './geometry'
 
 export type Opening={wall:number,center:number,width:number,height:number,sill:number}
-export type House={corners:Point[],openings:Opening[]}
+export type Eave={wall:number,height:number,projection:number,span:Point|null}
+export type House={corners:Point[],openings:Opening[],eaves:Eave[]}
 const epsilon=1e-6
 const orientation=(a:Point,b:Point,c:Point)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
 const between=(a:number,b:number,c:number)=>c>=Math.min(a,b)-epsilon&&c<=Math.max(a,b)+epsilon
@@ -50,6 +51,24 @@ export function openingError(house:House,height:number) {
   return ''
 }
 
+export function eaveError(house:House,wallHeight:number) {
+  const used=new Set<number>()
+  for(const eave of house.eaves) {
+    const {wall,height,projection,span}=eave
+    if(!Number.isInteger(wall)||wall<0||wall>=house.corners.length||used.has(wall))
+      return 'Each wall can have one eave.'
+    used.add(wall)
+    if(!Number.isFinite(height)||height<.05||height>wallHeight+epsilon)
+      return 'Eave height must be between 0.05 m and the wall height.'
+    if(!Number.isFinite(projection)||projection<.05||projection>15)
+      return 'Eave projection must be between 0.05 m and 15 m.'
+    if(span!==null&&(!Array.isArray(span)||span.length!==2||!span.every(Number.isFinite)||
+       span[0]<0||span[1]-span[0]<.05-epsilon||span[1]>wallLength(house.corners,wall)+epsilon))
+      return 'The eave span must fit on the wall and be at least 0.05 m long.'
+  }
+  return ''
+}
+
 export function seedHouse(s):House {
   const half=s.span/2
   const legacy=solve(s,[0,0,0],false).glass
@@ -59,7 +78,7 @@ export function seedHouse(s):House {
     const left=Math.min(...xs),right=Math.max(...xs),sill=Math.min(...ys),height=Math.max(...ys)-sill
     if(right-left>=.05&&height>=.05)openings.push({wall:0,center:(left+right)/2+half,width:right-left,sill,height})
   }
-  return {corners:[[-half,0],[half,0],[half,-s.interior],[-half,-s.interior]],openings}
+  return {corners:[[-half,0],[half,0],[half,-s.interior],[-half,-s.interior]],openings,eaves:[]}
 }
 
 const carve=(pieces:Polygon[],block:Polygon)=>pieces.flatMap(p=>intersect(p,block).length?subtract(p,block):[p])
@@ -74,6 +93,43 @@ const clipFront=(points:Vertex[],distance:(v:Vertex)=>number):Vertex[]=>{
     }
   })
   return out
+}
+
+type WallFrame={
+  length:number,ux:number,uz:number,toWorld:(point:Point,offset?:number)=>Vertex
+}
+
+function eaveSurfaces(walls:WallFrame[],specs:Eave[],clockwise:boolean):Vertex[][] {
+  const byWall=new Map(specs.map(eave=>[eave.wall,eave]))
+  const surfaces=specs.map(({wall,height,projection,span})=>{
+    const frame=walls[wall]
+    const [start,end]=span??[0,frame.length]
+    return [frame.toWorld([start,height]),frame.toWorld([end,height]),
+      frame.toWorld([end,height],projection),frame.toWorld([start,height],projection)]
+  })
+  for(const next of specs) {
+    const previous=byWall.get((next.wall+walls.length-1)%walls.length)
+    if(!previous||Math.abs(previous.height-next.height)>epsilon)continue
+    const a=walls[previous.wall],b=walls[next.wall]
+    if((previous.span&&previous.span[1]<a.length-epsilon)||(next.span&&next.span[0]>epsilon))continue
+    const turn=a.ux*b.uz-a.uz*b.ux
+    // Concave corners are already covered where the two eave rectangles overlap.
+    if((clockwise?-turn:turn)<=epsilon)continue
+    const corner=b.toWorld([0,next.height])
+    const from=a.toWorld([a.length,previous.height],previous.projection)
+    const to=b.toWorld([0,next.height],next.projection)
+    const dx=to[0]-from[0],dz=to[2]-from[2]
+    const pastEnd=(dx*b.uz-dz*b.ux)/turn
+    const pastStart=(dx*a.uz-dz*a.ux)/turn
+    const limit=3*Math.max(previous.projection,next.projection)
+    if(pastEnd<0||pastStart>0||Math.max(pastEnd,-pastStart)>limit) {
+      surfaces.push([corner,from,to])
+    } else {
+      const miter:Vertex=[from[0]+pastEnd*a.ux,next.height,from[2]+pastEnd*a.uz]
+      surfaces.push([corner,from,miter,to])
+    }
+  }
+  return surfaces
 }
 
 export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
@@ -97,8 +153,10 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
   // Keep the original awning on the first wall, measured from its midpoint.
   const legacyAwning=solve(s,[0,0,0],false).awning
   const awning=legacyAwning.map(([x,y,z])=>first.toWorld([x+first.length/2,y],z))
+  const eaves=eaveSurfaces(walls,house.eaves,clockwise)
   const opaque=walls.flatMap(w=>w.solid.map(p=>p.map(v=>w.toWorld(v))))
   opaque.push(...rooms.map(p=>p.map(([x,z]):Vertex=>[x,s.height,z])))
+  opaque.push(...eaves)
   if(awning.length)opaque.push(awning)
   const active=daylight&&sy>epsilon
   const floorProjection=(p:Vertex[]):Polygon=>p.map(([x,y,z])=>[x-y*sx/sy,z-y*sz/sy])
@@ -144,6 +202,6 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
   for(const patch of blockers.reduce(carve,candidates)) {
     litRoom.push(...litRoom.reduce(carve,[patch]))
   }
-  return {rooms,patios,patio,awning,litPatio,litRoom,openingLit,frontLit,facades,corners,
+  return {rooms,patios,patio,awning,eaves,litPatio,litRoom,openingLit,frontLit,facades,corners,
     hasGlass:openings.length>0}
 }

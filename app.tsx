@@ -7,7 +7,7 @@ import {DateTime} from 'luxon'
 import {area,solve,type Point} from './geometry'
 import {makeScene,colors} from './scene'
 import {initial,loadProject,saveProject,type Location,type Plan,type Setting,type View} from './project'
-import {openingError,outlineError,seedHouse,solveHouse,type House} from './house'
+import {eaveError,openingError,outlineError,seedHouse,solveHouse,type House} from './house'
 import {HouseEditor} from './house-editor'
 import './style.css'
 
@@ -114,7 +114,10 @@ function App(){
 
   function field(key:Setting,label:string,min:number,max:number,step=.1) {
     return <NumberField label={label} min={min} max={max} step={step} value={s[key]} onChange={value=>{
-      if(key==='height'&&house&&openingError(house,value)){setHouseMessage('Increase the wall height or shorten the openings.');return}
+      if(key==='height'&&house) {
+        const problem=openingError(house,value)||eaveError(house,value)
+        if(problem){setHouseMessage(problem);return}
+      }
       setHouseMessage('')
       setS(old=>({...old,[key]:value}))
     }}/>
@@ -203,7 +206,7 @@ function App(){
       const point=scene.current?.pick(e.clientX,e.clientY)
       if(!point)return
       const updated:House={...house,corners:house.corners.map((p,i)=>i===selectedWall?point.map(v=>Math.round(v*100)/100) as Point:p)}
-      const problem=outlineError(updated.corners)||openingError(updated,s.height)
+      const problem=outlineError(updated.corners)||openingError(updated,s.height)||eaveError(updated,s.height)
       setHouseMessage(problem)
       if(!problem){setHouse(updated);setPlacingCorner(false)}
       return
@@ -278,12 +281,12 @@ function App(){
         <details><summary>Wall, patio and interior</summary><div className="fields">
           {field('bearing',house?'Plan down direction (° true)':'Wall faces (° true)',0,360)}{field('span',house?'Patio width (m)':'Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{field('patio','Patio depth (m)',.5,30)}{!house&&field('interior','Interior depth (m)',.5,30)}
           </div><small>Bearings run clockwise from true north.</small></details>
-        <details><summary>Exterior walls and glazing</summary>
+        <details><summary>Exterior walls, glazing and eaves</summary>
           {house?<HouseEditor house={house} height={s.height} wall={selectedWall}
             onWall={wall=>{setSelectedWall(wall);setPlacingCorner(false);setHouseMessage('')}}
             onChange={updated=>{setHouse(updated);setHouseMessage('')}}
             placing={placingCorner} onPlace={()=>{setPlacingCorner(!placingCorner);setView('plan');setFloorTool(null);setPoints([]);setHouseMessage('')}}/>
-            :<div className="stack"><small>Create a closed outline from the current wall and interior floor, then edit its corners and add glazing to any wall.</small>
+            :<div className="stack"><small>Create a closed outline from the current wall and interior floor, then edit its corners and add glazing or eaves to any wall.</small>
             <button onClick={()=>{setHouse(seedHouse(s));setSelectedWall(0);setViewMode('plan')}}>Create house outline</button></div>}
           {houseMessage&&<small role="alert" className="error">{houseMessage}</small>}
         </details>
@@ -338,7 +341,7 @@ function App(){
           <output className="interior-coverage" aria-live="off"><strong>{formatCoverage(coverage)}</strong> of interior floor in direct sun</output>
         </div>
         <div className="legend">
-          {[[colors.sun,'Direct sun'],[colors.shade,'Shade'],[colors.room,'Indoor sun'],[colors.canopy,'Awning'],['#4de2ee','Clear glazing']].map(([color,label])=><span key={label}><i className="key" style={{background:color}}/>{label}</span>)}
+          {[[colors.sun,'Direct sun'],[colors.shade,'Shade'],[colors.room,'Indoor sun'],[colors.canopy,'Awning'],...(houseModel?.eaves.length?[[colors.eave,'Eave']]:[]),['#4de2ee','Clear glazing']].map(([color,label])=><span key={label}><i className="key" style={{background:color}}/>{label}</span>)}
           <small>Grid spacing 1 m</small>
         </div>
       </section>

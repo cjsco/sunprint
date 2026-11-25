@@ -1,18 +1,48 @@
 import React,{useState} from 'react'
-import {openingError,outlineError,wallLength,type House,type Opening} from './house'
+import {eaveError,openingError,outlineError,wallLength,type Eave,type House,type Opening} from './house'
 import type {Point} from './geometry'
 
 type Props={house:House,height:number,wall:number,onWall:(n:number)=>void,onChange:(house:House)=>void,onPlace:()=>void,placing:boolean}
+type EaveFormProps={eave?:Eave,wall:number,length:number,height:number,onSave:(eave:Eave)=>void,onRemove:()=>void}
+function EaveForm({eave,wall,length,height,onSave,onRemove}:EaveFormProps) {
+  const [partial,setPartial]=useState(!!eave?.span)
+  function submit(event:React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data=new FormData(event.currentTarget)
+    const value=(key:string)=>Number(data.get(key))
+    onSave({wall,height:value('height'),projection:value('projection'),
+      span:partial?[value('start'),value('end')]:null})
+  }
+  return <form className="stack" onSubmit={submit}>
+    <div className="fields">
+      <label>Height above floor (m)<input name="height" type="number" step="any" min=".05" max={height} required defaultValue={eave?.height??height}/></label>
+      <label>Projection (m)<input name="projection" type="number" step="any" min=".05" max="15" required defaultValue={eave?.projection??.6}/></label>
+    </div>
+    <label>Wall coverage<select value={partial?'partial':'full'} onChange={event=>setPartial(event.target.value==='partial')}>
+      <option value="full">Full wall</option><option value="partial">Part of the wall</option>
+    </select></label>
+    {partial&&<div className="fields">
+      <label>From Start (m)<input name="start" type="number" step="any" min="0" max={length} required defaultValue={eave?.span?.[0]??0}/></label>
+      <label>To (m from Start)<input name="end" type="number" step="any" min=".05" max={length} required defaultValue={eave?.span?.[1]??length}/></label>
+    </div>}
+    <div className="lookup">
+      <button>{eave?'Update eave':'Add eave'}</button>
+      {eave&&<button type="button" onClick={onRemove}>Remove eave</button>}
+    </div>
+  </form>
+}
+
 export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:Props) {
   const [error,setError]=useState('')
   const [editing,setEditing]=useState<number|null>(null)
-  const {corners,openings}=house
+  const {corners,openings,eaves}=house
+  const eave=eaves.find(item=>item.wall===wall)
   const corner=corners[wall], next=(wall+1)%corners.length
   const length=wallLength(corners,wall)
   const selected=editing===null?null:openings[editing]
   const wallOpenings=openings.map((opening,i)=>({opening,i})).filter(({opening})=>opening.wall===wall)
   const apply=(updated:House)=>{
-    const problem=outlineError(updated.corners)||openingError(updated,height)
+    const problem=outlineError(updated.corners)||openingError(updated,height)||eaveError(updated,height)
     setError(problem)
     if(problem)return false
     onChange(updated)
@@ -25,9 +55,11 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
   }
   function split() {
     if(wallOpenings.length){setError('Move or remove the openings on this wall before splitting it.');return}
+    if(eave){setError('Remove the eave on this wall before splitting it.');return}
     const middle:Point=[(corner[0]+corners[next][0])/2,(corner[1]+corners[next][1])/2]
     if(apply({corners:[...corners.slice(0,wall+1),middle,...corners.slice(wall+1)],
-      openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall+1}:o)})) {
+      openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall+1}:o),
+      eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall+1}:item)})) {
       setEditing(null)
       onWall(wall+1)
     }
@@ -38,7 +70,12 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
       setError('Remove the openings on the two adjoining walls before removing this corner.')
       return
     }
-    if(apply({corners:corners.filter((_,i)=>i!==wall),openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall-1}:o)})){
+    if(eaves.some(item=>item.wall===wall||item.wall===previous)){
+      setError('Remove the eaves on the two adjoining walls before removing this corner.')
+      return
+    }
+    if(apply({corners:corners.filter((_,i)=>i!==wall),openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall-1}:o),
+      eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall-1}:item)})){
       setEditing(null)
       onWall(Math.min(wall,corners.length-2))
     }
@@ -69,6 +106,12 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
       <button disabled={corners.length>=24} onClick={split}>Split wall</button>
       <button disabled={corners.length<=3||wall===0} onClick={removeCorner}>Remove corner</button>
     </div>
+    <details className="wall-eave">
+      <summary>{eave?'Eave · '+eave.projection+' m projection':'Eave'}</summary>
+      <EaveForm key={JSON.stringify([wall,length,height,eave])} eave={eave} wall={wall} length={length} height={height}
+        onSave={value=>apply({...house,eaves:[...eaves.filter(item=>item.wall!==wall),value]})}
+        onRemove={()=>apply({...house,eaves:eaves.filter(item=>item.wall!==wall)})}/>
+    </details>
     <div className="stack">
       {wallOpenings.map(({opening,i},number)=><div className="lookup" key={i}>
         <button aria-pressed={editing===i} onClick={()=>{setEditing(i);setError('')}}>Opening {number+1} · {+opening.width.toFixed(2)} m</button>
