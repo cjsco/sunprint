@@ -1,18 +1,19 @@
 import {DateTime} from 'luxon'
+import {siteTimeZone} from './local-time'
 import {eaveError,openingError,outlineError,type House} from './house'
 
 export const initial={span:10,height:3.2,patio:5,interior:6,bearing:0,width:4,projection:3,extension:10,mount:2.75,tilt:10,awningX:0,glassX:0,glassWidth:3,glassHeight:2.2,sill:0}
 export type Setting=keyof typeof initial
 export type Plan={url:string,name:string,aspect:number,width:number,angle:number,x:number,z:number}
-export type Location={lat:number,lon:number,name:string,zone:string}
+export type Location={lat:number,lon:number,name:string,zone:string,zoneOverride?:boolean}
 export type View='plan'|'orbit'
-type Project={settings:typeof initial,location:Location,date:string,minute:number,view:View,house:House|null,plan:Plan|null}
+type Project={settings:typeof initial,location:Location,date:string,minute:number,utcOffset?:number,view:View,house:House|null,plan:Plan|null}
 const format='sunprint'
 const legacyFormat='awning-shade-planner'
 const limits:Record<Setting,[number,number]>={
   span:[1,30],height:[.5,15],patio:[.5,30],interior:[.5,30],bearing:[0,360],
   width:[.1,30],projection:[.1,15],extension:[0,100],mount:[.1,15],tilt:[0,60],
-  awningX:[-15,15],glassX:[-15,15],glassWidth:[0,30],glassHeight:[0,15],sill:[0,15],
+  awningX:[-75,75],glassX:[-15,15],glassWidth:[0,30],glassHeight:[0,15],sill:[0,15],
 }
 const within=(value:unknown,min:number,max:number):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max
 
@@ -58,16 +59,20 @@ export async function loadProject(file:File):Promise<Project> {
   catch { throw new Error('Choose a valid planner project JSON file.') }
   if(saved?.format!==format && saved?.format!==legacyFormat)throw new Error('This file is not an Sunprint project.')
   if(![1,2,3,4].includes(saved.version))throw new Error('This project was saved in an unsupported format version.')
-  const {settings,location,date,minute,view,floorplan}=saved
+  const {settings,location,date,minute,utcOffset,view,floorplan}=saved
   const keys=Object.keys(limits) as Setting[]
   if(!keys.every(key=>within(settings?.[key],...limits[key]))||
      !within(location?.lat,-90,90)||!within(location?.lon,-180,180)||
      typeof location?.zone!=='string'||typeof location?.name!=='string'||
+     (location.zoneOverride!==undefined&&typeof location.zoneOverride!=='boolean')||
      typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||
-     !DateTime.fromISO(date,{zone:location.zone}).isValid||
+     (utcOffset!==undefined&&!within(utcOffset,-840,840))||
      !Number.isInteger(minute)||!within(minute,0,1439)||(view!=='plan'&&view!=='orbit')) {
     throw new Error('The project contains missing or invalid settings.')
   }
+
+  const zone=location.zoneOverride?location.zone:siteTimeZone(location.lat,location.lon)
+  if(!DateTime.fromISO(date,{zone}).isValid)throw new Error('The project contains an invalid date or time zone.')
 
   let house:House|null=null
   if(saved.version>=3||(saved.version===2&&saved.house!==null)) {
@@ -110,7 +115,7 @@ export async function loadProject(file:File):Promise<Project> {
   }
   return {
     settings:Object.fromEntries(keys.map(key=>[key,settings[key]])) as typeof initial,
-    location:{lat:location.lat,lon:location.lon,name:location.name,zone:location.zone},
-    date,minute,view,house,plan,
+    location:{lat:location.lat,lon:location.lon,name:location.name,zone,zoneOverride:location.zoneOverride},
+    date,minute,utcOffset,view,house,plan,
   }
 }

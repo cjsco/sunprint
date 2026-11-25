@@ -2,9 +2,9 @@ import React,{useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {getPosition} from 'suncalc'
 import {planBearingFromNorth,sunDirection} from './directions'
-import tzLookup from 'tz-lookup'
-import {DateTime} from 'luxon'
-import {area,solve,type Point} from './geometry'
+import {localTimeOptions,siteTimeZone} from './local-time'
+import {DateTime,IANAZone} from 'luxon'
+import {area,effectiveAwningLength,solve,type Point} from './geometry'
 import {makeScene,colors} from './scene'
 import {initial,loadProject,saveProject,type Location,type Plan,type Setting,type View} from './project'
 import {eaveError,openingError,outlineError,seedHouse,solveHouse,type House} from './house'
@@ -36,6 +36,8 @@ function App(){
   const [location,setLocation]=useState<Location>({name:'Sydney, Australia',lat:-33.8688,lon:151.2093,zone:'Australia/Sydney'})
   const [date,setDate]=useState(DateTime.now().setZone('Australia/Sydney').toISODate())
   const [minute,setMinute]=useState(780)
+  const [utcOffset,setUtcOffset]=useState<number>()
+  const [zoneError,setZoneError]=useState('')
   const [query,setQuery]=useState('')
   const [results,setResults]=useState<Location[]>([])
   const [searching,setSearching]=useState(false)
@@ -67,7 +69,9 @@ function App(){
   const uploadRequest=useRef(0)
   const hour=Math.floor(minute/60), mins=minute%60
   const clock=[hour,mins].map(v=>String(v).padStart(2,'0')).join(':')
-  const instant=DateTime.fromISO(date+'T'+clock,{zone:location.zone})
+  const possibleTimes=localTimeOptions(date,clock,location.zone)
+  const instant=possibleTimes.find(time=>time.offset===utcOffset)??possibleTimes[0]
+  const effectiveExtension=100*effectiveAwningLength(s)/s.projection
   const {azimuth,altitude}=getPosition(instant.toJSDate(),location.lat,location.lon)
   const sun=sunDirection(azimuth,altitude,s.bearing)
   const model=solve(s,sun,altitude>0)
@@ -112,7 +116,7 @@ function App(){
     setWallEndpoints(facade&&view==='plan'&&!floorTool?[current.screen(facade.a),current.screen(facade.b)]:[])
   },[s,minute,date,location,view,img,revision,points,house,selectedWall,placingCorner,floorTool])
 
-  function field(key:Setting,label:string,min:number,max:number,step=.1) {
+  function field(key:Setting,label:string,min:number,max:number,step:number|"any"=.1) {
     return <NumberField label={label} min={min} max={max} step={step} value={s[key]} onChange={value=>{
       if(key==='height'&&house) {
         const problem=openingError(house,value)||eaveError(house,value)
@@ -135,18 +139,34 @@ function App(){
         const [lon,lat]=geometry.coordinates
         const street=[p.housenumber,p.street].filter(Boolean).join(' ')
         const name=[...new Set([p.name,street,p.city||p.locality,p.state,p.postcode,p.country].filter(Boolean))].join(', ')
-        return name?[{name,lat,lon,zone:tzLookup(lat,lon)}]:[]
+        return name?[{name,lat,lon,zone:siteTimeZone(lat,lon)}]:[]
       })
       setResults(matches);setStatus(matches.length?'Choose a matching location.':'No matches. Try including the suburb or postcode.')
     }catch{setStatus('Address search is unavailable. Try again or enter coordinates below.')}
     finally{setSearching(false)}
   }
 
+  function chooseLocation(next:Location) {
+    setLocation(next)
+    setUtcOffset(undefined)
+    setZoneError('')
+  }
+
+  function overrideTimeZone(event:React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const zone=String(new FormData(event.currentTarget).get('zone')??'').trim()
+    if(!IANAZone.isValidZone(zone)){
+      setZoneError('Enter a time zone such as Australia/Sydney.')
+      return
+    }
+    chooseLocation({...location,zone,zoneOverride:true})
+  }
+
   function manual(e) {
     e.preventDefault()
     const data=new FormData(e.currentTarget)
     const lat=Number(data.get('latitude')),lon=Number(data.get('longitude'))
-    setLocation({name:'Custom coordinates',lat,lon,zone:tzLookup(lat,lon)})
+    chooseLocation({name:'Custom coordinates',lat,lon,zone:siteTimeZone(lat,lon)})
     setResults([]);setStatus('')
   }
 
@@ -168,7 +188,7 @@ function App(){
     setFileBusy(true)
     setFileMessage('')
     try {
-      await saveProject({settings:s,location,date,minute,view,house,plan:img})
+      await saveProject({settings:s,location,date,minute,utcOffset:possibleTimes.length>1?instant.offset:undefined,view,house,plan:img})
       setFileMessage('Project downloaded.')
     } catch {
       setFileMessage('Could not save the project. Try again.')
@@ -188,6 +208,8 @@ function App(){
       setSelectedWall(project.house?.awningWall??0)
       setHouseMessage('')
       setLocation(project.location)
+      setUtcOffset(project.utcOffset)
+      setZoneError('')
       setDate(project.date)
       setMinute(project.minute)
       setImage(project.plan)
@@ -264,16 +286,30 @@ function App(){
           <div className="stack">
             <form className="lookup" onSubmit={search}><input aria-label="Street address" placeholder="Search street address" value={query} onChange={e=>setQuery(e.target.value)} maxLength={200}/><button disabled={searching||query.trim().length<3}>Search</button></form>
             <small role="status">{status}</small>
-            {results.map((result,i)=><button className="result" key={i} onClick={()=>{setLocation(result);setResults([]);setStatus('')}}>{result.name}</button>)}
-            <small>{location.name} · {location.zone.replaceAll('_',' ')}</small>
+            {results.map((result,i)=><button className="result" key={i} onClick={()=>{chooseLocation(result);setResults([]);setStatus('')}}>{result.name}</button>)}
+            <small>{location.name} · {location.zone.replaceAll('_',' ')}{location.zoneOverride?' (manual)':''}</small>
+            {location.zone==='UTC'&&!location.zoneOverride&&<small className="error">Select your site’s time zone if UTC is incorrect.</small>}
+            <details><summary>Time zone</summary>
+              <form className="stack" onSubmit={overrideTimeZone}>
+                <label>Time zone (IANA name)<input key={location.zone} name="zone" defaultValue={location.zone} required/></label>
+                <button>Use this time zone</button>
+                {location.zoneOverride&&<button type="button" onClick={()=>chooseLocation({...location,zone:siteTimeZone(location.lat,location.lon),zoneOverride:false})}>Use automatic time zone</button>}
+                {zoneError&&<small className="error" role="alert">{zoneError}</small>}
+              </form>
+            </details>
             <small>Search by <a href="https://github.com/komoot/photon">Photon</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></small>
             <details><summary>Enter coordinates</summary><form className="stack" onSubmit={manual}><div className="fields"><label>Latitude<input defaultValue={location.lat} key={location.lat} name="latitude" type="number" step="any" min="-90" max="90" required/></label><label>Longitude<input defaultValue={location.lon} key={location.lon} name="longitude" type="number" step="any" min="-180" max="180" required/></label></div><button>Use coordinates</button></form></details>
           </div>
         </details>
         <details open><summary>Date and time</summary>
           <div className="stack">
-            <label>Date<input type="date" required value={date} onChange={e=>{if(e.currentTarget.valueAsDate)setDate(e.currentTarget.value)}}/></label>
+            <label>Date<input type="date" required value={date} onChange={e=>{if(e.currentTarget.valueAsDate){setDate(e.currentTarget.value);setUtcOffset(undefined)}}}/></label>
             <label>Local time · <strong>{instant.toFormat('HH:mm ZZZZ')}</strong><input type="range" min={0} max={1439} step={1} value={minute} onChange={e=>setMinute(e.currentTarget.valueAsNumber)}/></label>
+            {possibleTimes.length>1&&<label>Repeated local time
+              <select aria-label="Repeated local time" value={instant.offset} onChange={e=>setUtcOffset(Number(e.target.value))}>
+                {possibleTimes.map((time,i)=><option key={time.offset} value={time.offset}>{i===0?'First':'Second'} {time.toFormat('HH:mm (ZZ)')}</option>)}
+              </select>
+            </label>}
             {instant.toFormat('HH:mm')!==clock&&<small>{clock} is skipped by daylight saving. Showing the equivalent time after the clock change.</small>}
           </div>
         </details>
@@ -288,16 +324,19 @@ function App(){
             {house.corners.map((_,i)=><option key={i} value={i}>Wall {i+1}</option>)}
           </select></label>}
           <label>Extension · <strong>{s.extension}%</strong><input type="range" min={0} max={100} value={s.extension} onChange={e=>setS({...s,extension:e.currentTarget.valueAsNumber})}/></label>
-          <div className="fields">{field('width','Width (m)',.1,30)}{field('projection','Max projection (m)',.1,15)}{field('mount','Mount height (m)',.1,15)}{field('awningX','Offset from wall centre (m)',-15,15)}{field('tilt','Downward tilt (°)',0,60,1)}</div>
-          {s.mount-(s.projection*s.extension/100)*Math.sin(s.tilt*rad)<0&&<small className="error">The awning’s front edge is below ground at this extension.</small>}</div>
+          <div className="fields">{field('width','Width (m)',.1,30)}{field('projection','Max fabric length (m)',.1,15)}{field('mount','Mount height (m)',.1,15)}{field('awningX','Offset from wall centre (m)',-75,75,'any')}{field('tilt','Downward tilt (°)',0,60,1)}</div>
+          {effectiveExtension<s.extension-1e-6&&<small>Ground clearance limits extension to {+effectiveExtension.toFixed(1)}%.</small>}</div>
         </details>
         <details><summary>Wall, patio and interior</summary><div className="fields">
           {field('bearing',house?'Plan down direction (° true)':'Wall faces (° true)',0,360)}{field('span',house?'Patio width (m)':'Wall width (m)',1,30)}{field('height','Wall height (m)',.5,15)}{field('patio','Patio depth (m)',.5,30)}{!house&&field('interior','Interior depth (m)',.5,30)}
           </div><small>Bearings run clockwise from true north.</small></details>
         <details><summary>Exterior walls, glazing and eaves</summary>
-          {house?<HouseEditor house={house} height={s.height} wall={selectedWall}
+          {house?<HouseEditor house={house} height={s.height} wall={selectedWall} awningOffset={s.awningX}
             onWall={wall=>{setSelectedWall(wall);setPlacingCorner(false);setHouseMessage('')}}
-            onChange={updated=>{setHouse(updated);setHouseMessage('')}}
+            onChange={(updated,offset)=>{
+              setHouse(updated);setHouseMessage('')
+              if(offset!==undefined)setS(old=>({...old,awningX:offset}))
+            }}
             placing={placingCorner} onPlace={()=>{setPlacingCorner(!placingCorner);setView('plan');setFloorTool(null);setPoints([]);setHouseMessage('')}}/>
             :<div className="stack"><small>Create a closed outline from the current wall and interior floor, then edit its corners and add glazing or eaves to any wall.</small>
             <button onClick={()=>{setHouse(seedHouse(s));setSelectedWall(0);setViewMode('plan')}}>Create house outline</button></div>}

@@ -49,6 +49,12 @@ export function subtract(poly: Polygon, clip: Polygon): Polygon[] {
   return pieces
 }
 
+export function effectiveAwningLength(s:{projection:number,extension:number,mount:number,tilt:number}) {
+  const requested=s.projection*s.extension/100
+  const dropPerMetre=Math.sin(s.tilt*Math.PI/180)
+  return dropPerMetre>0?Math.min(requested,s.mount/dropPerMetre):requested
+}
+
 export function solve(s, sun: Vertex, daylight: boolean) {
   const [sx,sy,sz]=sun
   const half=s.span/2
@@ -57,8 +63,8 @@ export function solve(s, sun: Vertex, daylight: boolean) {
   const interior=rect(-half,-s.interior,half,0)
   const glass=intersect(rect(s.glassX-s.glassWidth/2,s.sill,s.glassX+s.glassWidth/2,s.sill+s.glassHeight),facade)
   const wall=subtract(facade,glass)
-  const length=s.projection*s.extension/100, slope=s.tilt*Math.PI/180
-  const z=length*Math.cos(slope), frontHeight=s.mount-length*Math.sin(slope)
+  const length=effectiveAwningLength(s), slope=s.tilt*Math.PI/180
+  const z=length*Math.cos(slope), frontHeight=Math.max(0,s.mount-length*Math.sin(slope))
   const left=s.awningX-s.width/2, right=s.awningX+s.width/2
   const awning: Vertex[]=z>1e-5 ? [[left,s.mount,0],[right,s.mount,0],[right,frontHeight,z],[left,frontHeight,z]] : []
   const ontoFloor=(nodes: Vertex[]):Polygon=>nodes.map(([x,y,z])=>[x-y*sx/sy,z-y*sz/sy])

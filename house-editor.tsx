@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react'
 import {eaveError,openingError,outlineError,wallLength,type Eave,type House,type Opening} from './house'
 import type {Point} from './geometry'
 
-type Props={house:House,height:number,wall:number,onWall:(n:number)=>void,onChange:(house:House)=>void,onPlace:()=>void,placing:boolean}
+type Props={house:House,height:number,wall:number,awningOffset:number,onWall:(n:number)=>void,onChange:(house:House,awningOffset?:number)=>void,onPlace:()=>void,placing:boolean}
 type EaveFormProps={eave?:Eave,wall:number,length:number,height:number,onSave:(eave:Eave)=>void,onRemove:()=>void}
 function EaveForm({eave,wall,length,height,onSave,onRemove}:EaveFormProps) {
   const [partial,setPartial]=useState(!!eave?.span)
@@ -32,7 +32,7 @@ function EaveForm({eave,wall,length,height,onSave,onRemove}:EaveFormProps) {
   </form>
 }
 
-export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:Props) {
+export function HouseEditor({house,height,wall,awningOffset,onWall,onChange,onPlace,placing}:Props) {
   const [error,setError]=useState('')
   const [editing,setEditing]=useState<number|null>(null)
   useEffect(()=>{setEditing(null);setError('')},[wall])
@@ -42,11 +42,11 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
   const length=wallLength(corners,wall)
   const selected=editing===null?null:openings[editing]
   const wallOpenings=openings.map((opening,i)=>({opening,i})).filter(({opening})=>opening.wall===wall)
-  const apply=(updated:House)=>{
+  const apply=(updated:House,offset?:number)=>{
     const problem=outlineError(updated.corners)||openingError(updated,height)||eaveError(updated,height)
     setError(problem)
     if(problem)return false
-    onChange(updated)
+    onChange(updated,offset)
     return true
   }
   function move(e:React.FormEvent<HTMLFormElement>) {
@@ -58,10 +58,13 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
     if(wallOpenings.length){setError('Move or remove the openings on this wall before splitting it.');return}
     if(eave){setError('Remove the eave on this wall before splitting it.');return}
     const middle:Point=[(corner[0]+corners[next][0])/2,(corner[1]+corners[next][1])/2]
+    const splitMount=awningWall===wall
+    const secondHalf=splitMount&&awningOffset>=0
+    const offset=splitMount?awningOffset+(secondHalf?-length/4:length/4):undefined
     if(apply({corners:[...corners.slice(0,wall+1),middle,...corners.slice(wall+1)],
       openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall+1}:o),
       eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall+1}:item),
-      awningWall:awningWall>wall?awningWall+1:awningWall})) {
+      awningWall:awningWall>wall||secondHalf?awningWall+1:awningWall},offset)) {
       setEditing(null)
       onWall(wall+1)
     }
