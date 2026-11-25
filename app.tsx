@@ -185,7 +185,7 @@ function App(){
       setViewMode(project.view)
       setS(project.settings)
       setHouse(project.house)
-      setSelectedWall(0)
+      setSelectedWall(project.house?.awningWall??0)
       setHouseMessage('')
       setLocation(project.location)
       setDate(project.date)
@@ -278,8 +278,17 @@ function App(){
           </div>
         </details>
         <details open><summary>Retractable awning</summary>
-          <div className="stack"><label>Extension · <strong>{s.extension}%</strong><input type="range" min={0} max={100} value={s.extension} onChange={e=>setS({...s,extension:e.currentTarget.valueAsNumber})}/></label>
-          <div className="fields">{field('width','Width (m)',.1,30)}{field('projection','Max projection (m)',.1,15)}{field('mount','Mount height (m)',.1,15)}{field('awningX','Along wall (m)',-15,15)}{field('tilt','Downward tilt (°)',0,60,1)}</div>
+          <div className="stack">
+          {house&&<label>Awning wall<select aria-label="Awning wall" value={house.awningWall} onChange={event=>{
+            const awningWall=Number(event.target.value)
+            setHouse({...house,awningWall})
+            setSelectedWall(awningWall)
+            setPlacingCorner(false)
+          }}>
+            {house.corners.map((_,i)=><option key={i} value={i}>Wall {i+1}</option>)}
+          </select></label>}
+          <label>Extension · <strong>{s.extension}%</strong><input type="range" min={0} max={100} value={s.extension} onChange={e=>setS({...s,extension:e.currentTarget.valueAsNumber})}/></label>
+          <div className="fields">{field('width','Width (m)',.1,30)}{field('projection','Max projection (m)',.1,15)}{field('mount','Mount height (m)',.1,15)}{field('awningX','Offset from wall centre (m)',-15,15)}{field('tilt','Downward tilt (°)',0,60,1)}</div>
           {s.mount-(s.projection*s.extension/100)*Math.sin(s.tilt*rad)<0&&<small className="error">The awning’s front edge is below ground at this extension.</small>}</div>
         </details>
         <details><summary>Wall, patio and interior</summary><div className="fields">

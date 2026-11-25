@@ -35,7 +35,13 @@ export async function saveProject(project:Project) {
     floorplan={...placement,image:await readDataUrl(blob)}
   }
   const {plan,...settings}=project
-  const body=JSON.stringify({format,version:project.house?.eaves.length?3:project.house?2:1,...settings,floorplan},null,2)
+  let version=1
+  if(project.house) {
+    version=2
+    if(project.house.eaves.length)version=3
+    if(project.house.awningWall!==0)version=4
+  }
+  const body=JSON.stringify({format,version,...settings,floorplan},null,2)
   const url=URL.createObjectURL(new Blob([body],{type:'application/json'}))
   const link=document.createElement('a')
   link.href=url
@@ -51,7 +57,7 @@ export async function loadProject(file:File):Promise<Project> {
   try { saved=JSON.parse(await file.text()) }
   catch { throw new Error('Choose a valid planner project JSON file.') }
   if(saved?.format!==format && saved?.format!==legacyFormat)throw new Error('This file is not an Sunprint project.')
-  if(![1,2,3].includes(saved.version))throw new Error('This project was saved in an unsupported format version.')
+  if(![1,2,3,4].includes(saved.version))throw new Error('This project was saved in an unsupported format version.')
   const {settings,location,date,minute,view,floorplan}=saved
   const keys=Object.keys(limits) as Setting[]
   if(!keys.every(key=>within(settings?.[key],...limits[key]))||
@@ -64,19 +70,23 @@ export async function loadProject(file:File):Promise<Project> {
   }
 
   let house:House|null=null
-  if(saved.version===3||(saved.version===2&&saved.house!==null)) {
+  if(saved.version>=3||(saved.version===2&&saved.house!==null)) {
     const {corners,openings}=saved.house??{}
-    const eaves=saved.version===3?saved.house?.eaves:[]
+    const eaves=saved.version>=3?saved.house?.eaves:[]
+    const awningWall=saved.version>=4?saved.house?.awningWall:0
     if(!Array.isArray(corners)||corners.some(p=>!Array.isArray(p)||p.length!==2)||
        !Array.isArray(openings)||openings.length>40||openings.some(o=>!o||typeof o!=='object')||
-       outlineError(corners)||openingError({corners,openings,eaves:[]},settings.height)) {
+       outlineError(corners)||openingError({corners,openings,eaves:[],awningWall},settings.height)) {
       throw new Error('The project contains an invalid house outline or glazing.')
     }
     if(!Array.isArray(eaves)||eaves.length>corners.length||eaves.some(eave=>!eave||typeof eave!=='object')||
-       eaveError({corners,openings,eaves},settings.height)) {
+       eaveError({corners,openings,eaves,awningWall},settings.height)) {
       throw new Error('The project contains an invalid eave.')
     }
-    house={corners,openings,eaves}
+    if(!Number.isInteger(awningWall)||awningWall<0||awningWall>=corners.length) {
+      throw new Error('The project contains an invalid awning wall.')
+    }
+    house={corners,openings,eaves,awningWall}
   }
   let plan:Plan|null=null
   if(floorplan!==null) {

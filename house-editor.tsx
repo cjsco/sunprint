@@ -1,4 +1,4 @@
-import React,{useState} from 'react'
+import React,{useEffect,useState} from 'react'
 import {eaveError,openingError,outlineError,wallLength,type Eave,type House,type Opening} from './house'
 import type {Point} from './geometry'
 
@@ -35,7 +35,8 @@ function EaveForm({eave,wall,length,height,onSave,onRemove}:EaveFormProps) {
 export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:Props) {
   const [error,setError]=useState('')
   const [editing,setEditing]=useState<number|null>(null)
-  const {corners,openings,eaves}=house
+  useEffect(()=>{setEditing(null);setError('')},[wall])
+  const {corners,openings,eaves,awningWall}=house
   const eave=eaves.find(item=>item.wall===wall)
   const corner=corners[wall], next=(wall+1)%corners.length
   const length=wallLength(corners,wall)
@@ -59,7 +60,8 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
     const middle:Point=[(corner[0]+corners[next][0])/2,(corner[1]+corners[next][1])/2]
     if(apply({corners:[...corners.slice(0,wall+1),middle,...corners.slice(wall+1)],
       openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall+1}:o),
-      eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall+1}:item)})) {
+      eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall+1}:item),
+      awningWall:awningWall>wall?awningWall+1:awningWall})) {
       setEditing(null)
       onWall(wall+1)
     }
@@ -75,7 +77,8 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
       return
     }
     if(apply({corners:corners.filter((_,i)=>i!==wall),openings:openings.map(o=>o.wall>wall?{...o,wall:o.wall-1}:o),
-      eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall-1}:item)})){
+      eaves:eaves.map(item=>item.wall>wall?{...item,wall:item.wall-1}:item),
+      awningWall:awningWall>wall?awningWall-1:awningWall})){
       setEditing(null)
       onWall(Math.min(wall,corners.length-2))
     }
@@ -90,8 +93,8 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
   }
 
   return <div className="stack house-editor">
-    <label>Wall<select value={wall} onChange={e=>{onWall(Number(e.target.value));setEditing(null);setError('')}}>
-      {corners.map((_,i)=><option key={i} value={i}>Wall {i+1}{i===0?' (awning)':''}</option>)}
+    <label>Wall<select value={wall} onChange={e=>onWall(Number(e.target.value))}>
+      {corners.map((_,i)=><option key={i} value={i}>Wall {i+1}{i===awningWall?' (awning)':''}</option>)}
     </select></label>
     <small>{+length.toFixed(2)} m long. Opening centres are measured along the wall from the Start marker.</small>
     <form className="stack" key={corner.join(',')} onSubmit={move}>
@@ -104,7 +107,7 @@ export function HouseEditor({house,height,wall,onWall,onChange,onPlace,placing}:
     <div className="lookup">
       <button aria-pressed={placing} onClick={onPlace}>{placing?'Cancel placement':'Place start corner in plan'}</button>
       <button disabled={corners.length>=24} onClick={split}>Split wall</button>
-      <button disabled={corners.length<=3||wall===0} onClick={removeCorner}>Remove corner</button>
+      <button disabled={corners.length<=3||wall===awningWall} onClick={removeCorner}>Remove corner</button>
     </div>
     <details className="wall-eave">
       <summary>{eave?'Eave · '+eave.projection+' m projection':'Eave'}</summary>

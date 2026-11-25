@@ -98,7 +98,8 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     const {patio,interior,awning,litPatio,litRoom,wall:panels,glass,facadeShade,frontLit}=model
     const patios=houseModel?.patios??[patio], rooms=houseModel?.rooms??[interior]
     const combined=[...patios,...rooms]
-    const extents=[...combined.flat(),...(houseModel?.eaves??[]).flat().map(([x,,z]):Point=>[x,z])]
+    const overhangs=houseModel?[...houseModel.eaves.flat(),...houseModel.awning]:[]
+    const extents=[...combined.flat(),...overhangs.map(([x,,z]):Point=>[x,z])]
     const xs=extents.map(p=>p[0]),zs=extents.map(p=>p[1])
     bounds={left:Math.min(...xs),right:Math.max(...xs),back:Math.min(...zs),front:Math.max(...zs)}
     patios.forEach(p=>surface(floor(p),'#a9a596'))
