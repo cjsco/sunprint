@@ -49,6 +49,36 @@ export function subtract(poly: Polygon, clip: Polygon): Polygon[] {
   return pieces
 }
 
+export const carve=(pieces:Polygon[],block:Polygon)=>pieces.flatMap(p=>intersect(p,block).length?subtract(p,block):[p])
+
+export function shadowPatches(areas:Polygon[],occluders:Polygon[]):Polygon[] {
+  const shaded:Polygon[]=[]
+  let remaining=areas
+  for(const occluder of occluders) {
+    remaining=remaining.flatMap(panel=>{
+      const overlap=intersect(panel,occluder)
+      if(!overlap.length)return [panel]
+      shaded.push(overlap)
+      return subtract(panel,occluder)
+    })
+    if(!remaining.length)break
+  }
+  return shaded
+}
+
+export function clipVertices(points:Vertex[],distance:(vertex:Vertex)=>number):Vertex[] {
+  const out:Vertex[]=[]
+  points.forEach((a,i)=>{
+    const b=points[(i+1)%points.length],da=distance(a),db=distance(b)
+    if(da>=0)out.push(a)
+    if((da>=0)!==(db>=0)) {
+      const t=da/(da-db)
+      out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t])
+    }
+  })
+  return out
+}
+
 type AwningExtension={projection:number,extension:number,mount:number,tilt:number}
 type AwningDimensions=AwningExtension&{width:number,awningX:number}
 
@@ -74,6 +104,36 @@ export function awningGeometry(s:AwningDimensions) {
   return {fabric,frame}
 }
 
+function beamFaces(from:Vertex,to:Vertex,thickness:number):Vertex[][] {
+  const delta=to.map((value,i)=>value-from[i])
+  const length=Math.hypot(...delta)
+  if(length<1e-5)return []
+
+  const [x,y,z]=delta.map(value=>value/length)
+  const horizontal=Math.hypot(x,z)
+  const [vx,vz]=horizontal>1e-8?[z/horizontal,-x/horizontal]:[1,0]
+  const across:Vertex=[vx,0,vz]
+  const normal:Vertex=[-vz*y,vz*x-vx*z,vx*y]
+  const offsets=rect(-thickness/2,-thickness/2,thickness/2,thickness/2)
+  const ring=(end:Vertex)=>offsets.map(([a,b])=>end.map((value,i)=>value+a*across[i]+b*normal[i]) as Vertex)
+  const start=ring(from),finish=ring(to)
+  return [start,finish,...start.map((point,i)=>{
+    const next=(i+1)%start.length
+    return [point,start[next],finish[next],finish[i]]
+  })]
+}
+
+export function awningFrameFaces([wallLeft,wallRight,frontRight,frontLeft]:Vertex[]):Vertex[][] {
+  const faces=[
+    ...beamFaces(wallLeft,frontLeft,.06),
+    ...beamFaces(wallRight,frontRight,.06),
+    ...beamFaces(frontLeft,frontRight,.06),
+    ...beamFaces([frontLeft[0],0,frontLeft[2]],frontLeft,.08),
+    ...beamFaces([frontRight[0],0,frontRight[2]],frontRight,.08),
+  ]
+  return faces.map(face=>clipVertices(face,vertex=>vertex[1])).filter(face=>face.length>=3)
+}
+
 export function solve(s, sun: Vertex, daylight: boolean) {
   const [sx,sy,sz]=sun
   const half=s.span/2
@@ -83,23 +143,26 @@ export function solve(s, sun: Vertex, daylight: boolean) {
   const glass=intersect(rect(s.glassX-s.glassWidth/2,s.sill,s.glassX+s.glassWidth/2,s.sill+s.glassHeight),facade)
   const wall=subtract(facade,glass)
   const {fabric:awning,frame}=awningGeometry(s)
+  const frameFaces=awningFrameFaces(frame)
+  const awningOccluders=awning.length?[awning,...frameFaces]:frameFaces
   const ontoFloor=(nodes: Vertex[]):Polygon=>nodes.map(([x,y,z])=>[x-y*sx/sy,z-y*sz/sy])
   const wallVertices=(poly: Polygon):Vertex[]=>poly.map(([x,y])=>[x,y,0])
   const ontoWall=(nodes: Vertex[]):Polygon=>nodes.map(([x,y,z])=>[x-z*sx/sz,y-z*sy/sz])
   let litPatio: Polygon[] = [], litRoom: Polygon[] = [], facadeShade: Polygon[] = []
   let openingLit = false
   if (daylight && sy>1e-6) {
-    litPatio=subtract(patio,ontoFloor(awning))
+    litPatio=awningOccluders.map(ontoFloor).reduce(carve,[patio])
     if (sz<0) {
-      for (const panel of wall) litPatio=litPatio.flatMap(piece=>subtract(piece,ontoFloor(wallVertices(panel))))
+      for (const panel of wall) litPatio=carve(litPatio,ontoFloor(wallVertices(panel)))
     }
     if (sz>1e-6) {
-      const awningShade=ontoWall(awning)
-      facadeShade=[...wall,glass].map(panel=>intersect(awningShade,panel)).filter(valid)
-      const litOpening=subtract(glass,awningShade)
+      const occluders=awningOccluders.map(p=>ontoWall(clipVertices(p,vertex=>vertex[2]-1e-6)))
+      const openings=glass.length?[glass]:[]
+      facadeShade=shadowPatches([...wall,...openings],occluders)
+      const litOpening=occluders.reduce(carve,openings)
       openingLit=litOpening.length>0
       litRoom=litOpening.map(piece=>intersect(ontoFloor(wallVertices(piece)),interior)).filter(valid)
     }
   }
-  return {patio,interior,facade,glass,wall,awning,frame,litPatio,litRoom,openingLit,facadeShade,frontLit:daylight && sz>0}
+  return {patio,interior,facade,glass,wall,awning,frame,frameFaces,litPatio,litRoom,openingLit,facadeShade,frontLit:daylight && sz>0}
 }

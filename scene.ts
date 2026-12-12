@@ -2,7 +2,7 @@ import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {planDirection} from './directions'
 import type {solveHouse} from './house'
-import {intersect, subtract, type Polygon, type Point, type Vertex} from './geometry'
+import {carve, intersect, type Polygon, type Point, type Vertex} from './geometry'
 
 export const colors={shade:'#243344',sun:'#ffd486',room:'#ffbc5e',canopy:'#af5044',frame:'#698c9c',eave:'#98b6c6'}
 const floor = (p: Point[],h=0):Vertex[]=>p.map(([x,z])=>[x,h,z])
@@ -93,31 +93,17 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     stage.add(object)
   }
 
-  function beam(from:Vertex,to:Vertex,thickness:number) {
-    const start=new T.Vector3(...from),end=new T.Vector3(...to)
-    const direction=end.clone().sub(start)
-    const length=direction.length()
-    if(length<1e-5)return
-    const mesh=new T.Mesh(new T.BoxGeometry(thickness,length,thickness),new T.MeshBasicMaterial({color:colors.frame}))
-    mesh.position.copy(start).lerp(end,.5)
-    mesh.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction.divideScalar(length))
-    stage.add(mesh)
-  }
-
-  function drawAwning(fabric:Vertex[],frame:Vertex[],orbit:boolean) {
+  function drawAwning(fabric:Vertex[],frameFaces:Vertex[][],orbit:boolean) {
     if(orbit)surface(fabric,colors.canopy)
     if(fabric.length) {
       const border=[...fabric,fabric[0]]
       line(orbit?border:border.map(([x,,z]):Vertex=>[x,.03,z]),orbit?'#6c2727':'#fb8876')
     }
-    const [wallLeft,wallRight,frontRight,frontLeft]=frame
-    beam(wallLeft,frontLeft,.06)
-    beam(wallRight,frontRight,.06)
-    beam(frontLeft,frontRight,.06)
-    for(const corner of [frontLeft,frontRight]) {
-      const [x,,z]=corner
-      beam([x,0,z],corner,.08)
-    }
+    const positions=frameFaces.flatMap(([first,...rest])=>rest.slice(1)
+      .flatMap((vertex,i)=>[...first,...rest[i],...vertex]))
+    const geometry=new T.BufferGeometry()
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+    stage.add(new T.Mesh(geometry,new T.MeshBasicMaterial({color:colors.frame,side:T.DoubleSide})))
   }
 
   function draw(s,model,view,img,houseModel:ReturnType<typeof solveHouse>|null=null,selectedWall=-1,showFullPlan=false) {
@@ -126,7 +112,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     controls.enabled=view==='orbit'
     clear()
     const {patio,interior,litPatio,litRoom,wall:panels,glass,facadeShade,frontLit}=model
-    const {awning,frame}=houseModel??model
+    const {awning,frame,frameFaces}=houseModel??model
     const patios=houseModel?.patios??[patio], rooms=houseModel?.rooms??[interior]
     const combined=[...patios,...rooms]
     const overhangs=[...(houseModel?.eaves.flat()??[]),...frame]
@@ -150,7 +136,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     for (const indoor of [false,true]) {
       const ground=indoor?rooms:patios
       const lit=indoor?(houseModel?.litRoom??litRoom):(houseModel?.litPatio??litPatio)
-      const shaded=lit.reduce((pieces,patch)=>pieces.flatMap(p=>intersect(p,patch).length?subtract(p,patch):[p]),ground)
+      const shaded=lit.reduce(carve,ground)
       shaded.forEach(p=>surface(floor(p,.008),colors.shade,.55,null,null,2))
       for (const patch of lit) {
         surface(floor(patch,.008),indoor?colors.room:colors.sun,indoor ? .59 : .43,null,null,2)
@@ -210,7 +196,7 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
       })
       if(glass.length) line([[glass[0][0],.027,0],[Math.max(...glass.map(p=>p[0])),.027,0]],'#4de2ee')
     }
-    drawAwning(awning,frame,view==='orbit')
+    drawAwning(awning,frameFaces,view==='orbit')
     if(!homeSet && view==='orbit') {homeSet=true;home()}
     resize()
   }

@@ -1,5 +1,5 @@
 import {ShapeUtils,Vector2} from 'three'
-import {area,awningGeometry,intersect,rect,solve,subtract,type Point,type Polygon,type Vertex} from './geometry'
+import {area,awningFrameFaces,awningGeometry,carve,clipVertices,intersect,rect,shadowPatches,solve,type Point,type Polygon,type Vertex} from './geometry'
 
 export type Opening={wall:number,center:number,width:number,height:number,sill:number}
 export type Eave={wall:number,height:number,projection:number,span:Point|null}
@@ -83,20 +83,6 @@ export function seedHouse(s):House {
   return {corners:[[-half,0],[half,0],[half,-s.interior],[-half,-s.interior]],openings,eaves:[],awningWall:0}
 }
 
-const carve=(pieces:Polygon[],block:Polygon)=>pieces.flatMap(p=>intersect(p,block).length?subtract(p,block):[p])
-const clipFront=(points:Vertex[],distance:(v:Vertex)=>number):Vertex[]=>{
-  const out:Vertex[]=[]
-  points.forEach((a,i)=>{
-    const b=points[(i+1)%points.length],da=distance(a),db=distance(b)
-    if(da>=0)out.push(a)
-    if((da>=0)!==(db>=0)) {
-      const t=da/(da-db)
-      out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t])
-    }
-  })
-  return out
-}
-
 type WallFrame={
   length:number,ux:number,uz:number,toWorld:(point:Point,offset?:number)=>Vertex
 }
@@ -163,10 +149,11 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
   const toMountedWall=([x,y,z]:Vertex)=>mountWall.toWorld([x+mountWall.length/2,y],z)
   const awning=geometry.fabric.map(toMountedWall)
   const frame=geometry.frame.map(toMountedWall)
+  const frameFaces=awningFrameFaces(frame)
   const eaves=eaveSurfaces(walls,house.eaves,clockwise)
   const opaque=walls.flatMap(w=>w.solid.map(p=>p.map(v=>w.toWorld(v))))
   opaque.push(...rooms.map(p=>p.map(([x,z]):Vertex=>[x,s.height,z])))
-  opaque.push(...eaves)
+  opaque.push(...eaves,...frameFaces)
   if(awning.length)opaque.push(awning)
   const active=daylight&&sy>epsilon
   const floorProjection=(p:Vertex[]):Polygon=>p.map(([x,y,z])=>[x-y*sx/sy,z-y*sz/sy])
@@ -179,22 +166,13 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
     const facesSun=active&&sunNormal>epsilon
     frontLit ||= facesSun&&w.glass.length>0
     function project(p:Vertex[]):Polygon {
-      return clipFront(p,v=>(v[0]-w.a[0])*w.nx+(v[2]-w.a[1])*w.nz-epsilon).map(([x,y,z])=>{
+      return clipVertices(p,v=>(v[0]-w.a[0])*w.nx+(v[2]-w.a[1])*w.nz-epsilon).map(([x,y,z])=>{
         const t=((x-w.a[0])*w.nx+(z-w.a[1])*w.nz)/sunNormal
         return [(x-w.a[0]-t*sx)*w.ux+(z-w.a[1]-t*sz)*w.uz,y-t*sy]
       })
     }
     const shadows=facesSun?opaque.map(project).filter(p=>p.length>=3):[]
-    const shades=[...w.solid,...w.glass].flatMap(panel=>{
-      if(!facesSun)return []
-      let uncovered=[panel]
-      const result:Polygon[]=[]
-      for(const shadow of shadows) {
-        const hits=uncovered.map(p=>intersect(p,shadow)).filter(p=>p.length)
-        if(hits.length) {result.push(...hits);uncovered=carve(uncovered,shadow)}
-      }
-      return result
-    })
+    const shades=shadowPatches([...w.solid,...w.glass],shadows)
     if(facesSun) {
       const litGlass=shadows.reduce(carve,w.glass)
       openingLit ||= litGlass.length>0
@@ -212,6 +190,6 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
   for(const patch of blockers.reduce(carve,candidates)) {
     litRoom.push(...litRoom.reduce(carve,[patch]))
   }
-  return {rooms,patios,outdoorBoundary,awning,frame,eaves,litPatio,litRoom,openingLit,frontLit,facades,corners,
+  return {rooms,patios,outdoorBoundary,awning,frame,frameFaces,eaves,litPatio,litRoom,openingLit,frontLit,facades,corners,
     hasGlass:openings.length>0}
 }
