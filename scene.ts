@@ -4,7 +4,7 @@ import {planDirection} from './directions'
 import type {solveHouse} from './house'
 import {intersect, subtract, type Polygon, type Point, type Vertex} from './geometry'
 
-export const colors={shade:'#243344',sun:'#ffd486',room:'#ffbc5e',canopy:'#af5044',eave:'#98b6c6'}
+export const colors={shade:'#243344',sun:'#ffd486',room:'#ffbc5e',canopy:'#af5044',frame:'#698c9c',eave:'#98b6c6'}
 const floor = (p: Point[],h=0):Vertex[]=>p.map(([x,z])=>[x,h,z])
 const wall = (p: Point[],z=0):Vertex[]=>p.map(([x,y])=>[x,y,z])
 
@@ -93,15 +93,43 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
     stage.add(object)
   }
 
+  function beam(from:Vertex,to:Vertex,thickness:number) {
+    const start=new T.Vector3(...from),end=new T.Vector3(...to)
+    const direction=end.clone().sub(start)
+    const length=direction.length()
+    if(length<1e-5)return
+    const mesh=new T.Mesh(new T.BoxGeometry(thickness,length,thickness),new T.MeshBasicMaterial({color:colors.frame}))
+    mesh.position.copy(start).lerp(end,.5)
+    mesh.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),direction.divideScalar(length))
+    stage.add(mesh)
+  }
+
+  function drawAwning(fabric:Vertex[],frame:Vertex[],orbit:boolean) {
+    if(orbit)surface(fabric,colors.canopy)
+    if(fabric.length) {
+      const border=[...fabric,fabric[0]]
+      line(orbit?border:border.map(([x,,z]):Vertex=>[x,.03,z]),orbit?'#6c2727':'#fb8876')
+    }
+    const [wallLeft,wallRight,frontRight,frontLeft]=frame
+    beam(wallLeft,frontLeft,.06)
+    beam(wallRight,frontRight,.06)
+    beam(frontLeft,frontRight,.06)
+    for(const corner of [frontLeft,frontRight]) {
+      const [x,,z]=corner
+      beam([x,0,z],corner,.08)
+    }
+  }
+
   function draw(s,model,view,img,houseModel:ReturnType<typeof solveHouse>|null=null,selectedWall=-1,showFullPlan=false) {
     camera=view==='plan'?plan:perspective
     north=planDirection(0,s.bearing)
     controls.enabled=view==='orbit'
     clear()
-    const {patio,interior,awning,litPatio,litRoom,wall:panels,glass,facadeShade,frontLit}=model
+    const {patio,interior,litPatio,litRoom,wall:panels,glass,facadeShade,frontLit}=model
+    const {awning,frame}=houseModel??model
     const patios=houseModel?.patios??[patio], rooms=houseModel?.rooms??[interior]
     const combined=[...patios,...rooms]
-    const overhangs=houseModel?[...houseModel.eaves.flat(),...houseModel.awning]:[]
+    const overhangs=[...(houseModel?.eaves.flat()??[]),...frame]
     const extents=[...combined.flat(),...overhangs.map(([x,,z]):Point=>[x,z])]
     const xs=extents.map(p=>p[0]),zs=extents.map(p=>p[1])
     bounds={left:Math.min(...xs),right:Math.max(...xs),back:Math.min(...zs),front:Math.max(...zs)}
@@ -166,22 +194,13 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
         if(view==='orbit')surface(eave,colors.eave)
         line([...eave,eave[0]].map(([x,y,z]):Vertex=>[x,view==='orbit'?y:.019,z]),'#badbe8')
       }
-      const canopy:Vertex[]=houseModel.awning
-      if(view==='orbit')surface(canopy,colors.canopy)
-      if(canopy.length)line([...canopy,canopy[0]].map(([x,y,z]):Vertex=>[x,view==='orbit'?y:.03,z]),'#fb8876')
-      if(!homeSet && view==='orbit') {homeSet=true;home()}
-      resize()
-      return
-    }
-    if(view==='orbit') {
+    } else if(view==='orbit') {
       panels.forEach(p=>surface(wall(p),frontLit?'#ccbaa5':'#79858a'))
       facadeShade.forEach(p=>surface(wall(p,.005),colors.shade,.62,null,null,2))
       if(glass.length) {
         surface(wall(glass,.001),'#8bd4dc',.22,null,null,3)
         line(wall([...glass,glass[0]],.008),'#c7e7e5')
       }
-      surface(awning,colors.canopy)
-      if(awning.length)line([...awning,awning[0]],'#6c2727')
       line([[s.awningX-s.width/2,s.mount,.01],[s.awningX+s.width/2,s.mount,.01]],'#562d29')
     } else {
       panels.forEach(p=>{
@@ -190,8 +209,8 @@ export function makeScene(host: HTMLElement, northIndicator: HTMLElement) {
         line([[Math.min(...xs),.025,0],[Math.max(...xs),.025,0]],'#e2ebe5')
       })
       if(glass.length) line([[glass[0][0],.027,0],[Math.max(...glass.map(p=>p[0])),.027,0]],'#4de2ee')
-      if(awning.length)line([...awning,awning[0]].map(([x,,z]):Vertex=>[x,.03,z]),'#fb8876')
     }
+    drawAwning(awning,frame,view==='orbit')
     if(!homeSet && view==='orbit') {homeSet=true;home()}
     resize()
   }

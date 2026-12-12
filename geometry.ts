@@ -49,10 +49,29 @@ export function subtract(poly: Polygon, clip: Polygon): Polygon[] {
   return pieces
 }
 
-export function effectiveAwningLength(s:{projection:number,extension:number,mount:number,tilt:number}) {
+type AwningExtension={projection:number,extension:number,mount:number,tilt:number}
+type AwningDimensions=AwningExtension&{width:number,awningX:number}
+
+export function effectiveAwningLength(s:AwningExtension) {
   const requested=s.projection*s.extension/100
   const dropPerMetre=Math.sin(s.tilt*Math.PI/180)
   return dropPerMetre>0?Math.min(requested,s.mount/dropPerMetre):requested
+}
+
+export function awningGeometry(s:AwningDimensions) {
+  const slope=s.tilt*Math.PI/180
+  const left=s.awningX-s.width/2,right=s.awningX+s.width/2
+  const length=effectiveAwningLength(s)
+
+  function corners(extensionLength:number):Vertex[] {
+    const z=extensionLength*Math.cos(slope)
+    const frontHeight=Math.max(0,s.mount-extensionLength*Math.sin(slope))
+    return [[left,s.mount,0],[right,s.mount,0],[right,frontHeight,z],[left,frontHeight,z]]
+  }
+
+  const fabric=length*Math.cos(slope)>1e-5?corners(length):[]
+  const frame=corners(effectiveAwningLength({...s,extension:100}))
+  return {fabric,frame}
 }
 
 export function solve(s, sun: Vertex, daylight: boolean) {
@@ -63,10 +82,7 @@ export function solve(s, sun: Vertex, daylight: boolean) {
   const interior=rect(-half,-s.interior,half,0)
   const glass=intersect(rect(s.glassX-s.glassWidth/2,s.sill,s.glassX+s.glassWidth/2,s.sill+s.glassHeight),facade)
   const wall=subtract(facade,glass)
-  const length=effectiveAwningLength(s), slope=s.tilt*Math.PI/180
-  const z=length*Math.cos(slope), frontHeight=Math.max(0,s.mount-length*Math.sin(slope))
-  const left=s.awningX-s.width/2, right=s.awningX+s.width/2
-  const awning: Vertex[]=z>1e-5 ? [[left,s.mount,0],[right,s.mount,0],[right,frontHeight,z],[left,frontHeight,z]] : []
+  const {fabric:awning,frame}=awningGeometry(s)
   const ontoFloor=(nodes: Vertex[]):Polygon=>nodes.map(([x,y,z])=>[x-y*sx/sy,z-y*sz/sy])
   const wallVertices=(poly: Polygon):Vertex[]=>poly.map(([x,y])=>[x,y,0])
   const ontoWall=(nodes: Vertex[]):Polygon=>nodes.map(([x,y,z])=>[x-z*sx/sz,y-z*sy/sz])
@@ -85,5 +101,5 @@ export function solve(s, sun: Vertex, daylight: boolean) {
       litRoom=litOpening.map(piece=>intersect(ontoFloor(wallVertices(piece)),interior)).filter(valid)
     }
   }
-  return {patio,interior,facade,glass,wall,awning,litPatio,litRoom,openingLit,facadeShade,frontLit:daylight && sz>0}
+  return {patio,interior,facade,glass,wall,awning,frame,litPatio,litRoom,openingLit,facadeShade,frontLit:daylight && sz>0}
 }

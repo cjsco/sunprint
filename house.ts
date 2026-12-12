@@ -1,5 +1,5 @@
 import {ShapeUtils,Vector2} from 'three'
-import {area,intersect,rect,solve,subtract,type Point,type Polygon,type Vertex} from './geometry'
+import {area,awningGeometry,intersect,rect,solve,subtract,type Point,type Polygon,type Vertex} from './geometry'
 
 export type Opening={wall:number,center:number,width:number,height:number,sill:number}
 export type Eave={wall:number,height:number,projection:number,span:Point|null}
@@ -159,8 +159,10 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
   })
   const mountWall=walls[house.awningWall]
   // Mount the awning relative to the selected wall’s midpoint.
-  const legacyAwning=solve(s,[0,0,0],false).awning
-  const awning=legacyAwning.map(([x,y,z])=>mountWall.toWorld([x+mountWall.length/2,y],z))
+  const geometry=awningGeometry(s)
+  const toMountedWall=([x,y,z]:Vertex)=>mountWall.toWorld([x+mountWall.length/2,y],z)
+  const awning=geometry.fabric.map(toMountedWall)
+  const frame=geometry.frame.map(toMountedWall)
   const eaves=eaveSurfaces(walls,house.eaves,clockwise)
   const opaque=walls.flatMap(w=>w.solid.map(p=>p.map(v=>w.toWorld(v))))
   opaque.push(...rooms.map(p=>p.map(([x,z]):Vertex=>[x,s.height,z])))
@@ -210,6 +212,6 @@ export function solveHouse(s,house:House,sun:Vertex,daylight:boolean) {
   for(const patch of blockers.reduce(carve,candidates)) {
     litRoom.push(...litRoom.reduce(carve,[patch]))
   }
-  return {rooms,patios,outdoorBoundary,awning,eaves,litPatio,litRoom,openingLit,frontLit,facades,corners,
+  return {rooms,patios,outdoorBoundary,awning,frame,eaves,litPatio,litRoom,openingLit,frontLit,facades,corners,
     hasGlass:openings.length>0}
 }

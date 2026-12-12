@@ -416,7 +416,7 @@ function App(){
           <output className="interior-coverage" aria-live="off"><strong>{formatCoverage(coverage)}</strong> of interior floor in direct sun</output>
         </div>
         <div className="legend">
-          {[[colors.sun,'Direct sun'],[colors.shade,'Shade'],[colors.room,'Indoor sun'],[colors.canopy,'Awning'],...(houseModel?.eaves.length?[[colors.eave,'Eave']]:[]),['#4de2ee','Clear glazing']].map(([color,label])=><span key={label}><i className="key" style={{background:color}}/>{label}</span>)}
+          {[[colors.sun,'Direct sun'],[colors.shade,'Shade'],[colors.room,'Indoor sun'],[colors.canopy,'Awning fabric'],[colors.frame,'Awning frame'],...(houseModel?.eaves.length?[[colors.eave,'Eave']]:[]),['#4de2ee','Clear glazing']].map(([color,label])=><span key={label}><i className="key" style={{background:color}}/>{label}</span>)}
           <small>Grid spacing 1 m</small>
         </div>
       </section>
